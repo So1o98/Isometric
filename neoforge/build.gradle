@@ -1,0 +1,40 @@
+// The NeoForge version of the mod: the common code plus the NeoForge-only parts.
+plugins {
+    id 'multiloader-loader'
+    id 'net.neoforged.moddev'
+}
+
+neoForge {
+    version = neo_version
+    // The same access transformer as common (it's packed into the jar from common's resources).
+    accessTransformers.from(project(':common').file('src/main/resources/META-INF/accesstransformer.cfg').absolutePath)
+    parchment {
+        minecraftVersion = parchment_minecraft_version
+        mappingsVersion = parchment_mappings_version
+    }
+    runs {
+        configureEach {
+            ideName = "NeoForge ${it.name.capitalize()} (${project.path})"
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+        client {
+            client()
+            gameDirectory = rootProject.file('run')
+        }
+        server {
+            server()
+            programArgument '--nogui'
+            gameDirectory = rootProject.file('run-server')
+        }
+    }
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+dependencies {
+    // Optional mods we work with (Open Parties and Claims, Waystones, Balm): jars in the libs folder.
+    compileOnly fileTree(dir: rootProject.file('libs'), include: '*.jar')
+}

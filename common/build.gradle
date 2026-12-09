@@ -1,0 +1,39 @@
+// Code shared by every loader. Compiles against plain Minecraft only: no NeoForge or Fabric classes here.
+plugins {
+    id 'multiloader-common'
+    id 'net.neoforged.moddev'
+}
+
+neoForge {
+    neoFormVersion = neo_form_version
+    // Opens up two Minecraft fields/methods we read (see META-INF/accesstransformer.cfg).
+    accessTransformers.from(file('src/main/resources/META-INF/accesstransformer.cfg').absolutePath)
+    parchment {
+        minecraftVersion = parchment_minecraft_version
+        mappingsVersion = parchment_mappings_version
+    }
+}
+
+dependencies {
+    compileOnly group: 'org.spongepowered', name: 'mixin', version: '0.8.5'
+    // NeoForge's config classes (ModConfigSpec), for compiling only: each loader provides the real ones.
+    compileOnly "fuzs.forgeconfigapiport:forgeconfigapiport-common-neoforgeapi:${forgeconfigapiport_version}"
+    // Optional mods we work with (Open Parties and Claims, Waystones, Balm): jars in the libs folder.
+    compileOnly fileTree(dir: rootProject.file('libs'), include: '*.jar')
+}
+
+configurations {
+    commonJava {
+        canBeResolved = false
+        canBeConsumed = true
+    }
+    commonResources {
+        canBeResolved = false
+        canBeConsumed = true
+    }
+}
+
+artifacts {
+    commonJava sourceSets.main.java.sourceDirectories.singleFile
+    commonResources sourceSets.main.resources.sourceDirectories.singleFile
+}

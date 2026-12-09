@@ -1,0 +1,17 @@
+package com.iso.map.platform;
+
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.material.FluidState;
+
+/** Game-side (client only) things that work differently on each loader. */
+public interface ClientPlatform {
+    /** The texture of a still fluid (water, lava, modded fluids). */
+    ResourceLocation fluidStillTexture(FluidState state);
+
+    /** The texture of a flowing fluid. */
+    ResourceLocation fluidFlowingTexture(FluidState state);
+
+    /** The IsoMap settings screen; going back returns to {@code parent}. */
+    Screen settingsScreen(Screen parent);
+}
