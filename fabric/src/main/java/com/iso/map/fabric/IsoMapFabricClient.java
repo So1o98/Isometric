@@ -3,6 +3,8 @@ package com.iso.map.fabric;
 import com.iso.map.IsoMap;
 import com.iso.map.client.ClientHooks;
 import com.iso.map.client.waypoint.WaypointSharing;
+import com.iso.map.fabric.compat.WaystonesCompat;
+import net.fabricmc.loader.api.FabricLoader;
 import com.iso.map.network.IsoMapNetwork;
 import com.iso.map.network.PlayerPositionsPayload;
 import com.iso.map.network.StructureFoundPayload;
@@ -28,6 +30,8 @@ import net.minecraft.server.packs.resources.ResourceManager;
 
 /** Fabric start-up for the game (never runs on a server): passes Fabric's events on to ClientHooks. */
 public final class IsoMapFabricClient implements ClientModInitializer {
+    /** True once Waystones support is running. Its classes are never touched without Waystones installed. */
+    private static boolean waystones = false;
 
     @Override
     public void onInitializeClient() {
@@ -48,9 +52,21 @@ public final class IsoMapFabricClient implements ClientModInitializer {
             }
         });
 
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> ClientHooks.onClientSetup());
-        ClientTickEvents.END_CLIENT_TICK.register(client -> ClientHooks.onClientTick());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientHooks.onLogout());
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            ClientHooks.onClientSetup();
+            if (FabricLoader.getInstance().isModLoaded("waystones")) {
+                WaystonesCompat.register();
+                waystones = true;
+            }
+        });
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            ClientHooks.onClientTick();
+            if (waystones) WaystonesCompat.tick();
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ClientHooks.onLogout();
+            if (waystones) WaystonesCompat.onLogout();
+        });
         ClientChunkEvents.CHUNK_LOAD.register(ClientHooks::onChunkLoad);
 
         WorldRenderEvents.AFTER_TRANSLUCENT.register(context -> {

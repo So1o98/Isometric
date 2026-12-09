@@ -14,8 +14,15 @@ dependencies {
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
     // NeoForge's config system on Fabric, so the same settings files and settings screen work here.
     modImplementation "fuzs.forgeconfigapiport:forgeconfigapiport-fabric:${forgeconfigapiport_version}"
-    // Optional mods we work with (Open Parties and Claims): jars in the libs folder.
-    compileOnly fileTree(dir: rootProject.file('libs'), include: '*.jar')
+    // Optional mods we work with. Open Parties and Claims: the jar in the libs folder (its API is the same on
+    // both loaders). The NeoForge Waystones/Balm jars there are left out: Fabric uses its own, below.
+    compileOnly fileTree(rootProject.file('libs')) {
+        include '*.jar'
+        exclude '*waystones*', '*Waystones*', '*balm*', '*Balm*'
+    }
+    // Fabric Waystones and Balm: jars in the libs-fabric folder. Also loaded in the Fabric test game.
+    modCompileOnly fileTree(rootProject.file('libs-fabric')) { include '*.jar' }
+    modLocalRuntime fileTree(rootProject.file('libs-fabric')) { include '*.jar' }
 }
 
 loom {
