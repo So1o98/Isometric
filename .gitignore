@@ -40,3 +40,5 @@ repo/
 !**/src/**/repo/
 
 run-server/
+run-fabric/
+run-fabric-server/

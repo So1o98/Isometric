@@ -72,7 +72,9 @@ processResources {
             'mod_description'         : mod_description,
             'neo_version'             : neo_version,
             'neo_loader_version_range': neo_loader_version_range,
-            'java_version'            : java_version
+            'java_version'            : java_version,
+            'fabric_loader_version'   : fabric_loader_version,
+            'forgeconfigapiport_version': forgeconfigapiport_version
     ]
     filesMatching(['META-INF/neoforge.mods.toml', 'fabric.mod.json']) {
         expand expandProps

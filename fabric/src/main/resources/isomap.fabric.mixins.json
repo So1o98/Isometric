@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.iso.map.fabric.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "refmap": "isomap.refmap.json",
+  "client": [
+    "ChatComponentMixin",
+    "FrameStartMixin",
+    "ScreenOpeningMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -10,7 +10,7 @@ pluginManagement {
                 }
             }
             filter {
-                includeGroup('net.fabricmc')
+                includeGroupAndSubgroups('net.fabricmc')
                 includeGroup('fabric-loom')
             }
         }
@@ -35,3 +35,4 @@ plugins {
 rootProject.name = 'Isometric'
 include('common')
 include('neoforge')
+include('fabric')
