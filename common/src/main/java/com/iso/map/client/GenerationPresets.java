@@ -71,6 +71,26 @@ public final class GenerationPresets {
         }
     }
 
+    /**
+     * Picks a preset straight away (from the settings screen's preset button): fills in its values now
+     * and saves, so the screen can show them immediately.
+     */
+    public static void choose(Preset p) {
+        IsoMapConfig.PRESET.set(p);
+        lastPreset = p;
+        if (p != Preset.CUSTOM) {
+            Values v = valuesFor(p);
+            IsoMapConfig.BAKE_THREADS.set(v.threads());
+            IsoMapConfig.TILE_MEMORY_MB.set(v.memoryMb());
+            IsoMapConfig.MAX_TEXTURE_RESOLUTION.set(v.maxTexture());
+            IsoMapConfig.RECORDS_PER_TICK.set(v.recordsPerTick());
+            IsoMapConfig.BACKGROUND_GENERATION.set(v.background());
+            reapplyUntil = System.currentTimeMillis() + REAPPLY_MS;
+        }
+        IsoMapConfig.SPEC.save();
+        LOGGER.info("IsoMap: performance preset set to {}", p);
+    }
+
     /** The preset that suits this computer, from its CPU cores and the memory Minecraft was given. */
     public static Preset detect() {
         int cores = Runtime.getRuntime().availableProcessors();

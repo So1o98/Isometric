@@ -2,6 +2,7 @@ package com.iso.map.neoforge;
 
 import com.iso.map.client.minimap.InfoLinesScreen;
 import com.iso.map.client.screen.MapCleanupScreen;
+import com.iso.map.client.screen.PresetButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,6 +20,11 @@ public final class IsoMapSettings {
     /** Swaps the placeholder settings' text boxes for buttons. Everything else is untouched. */
     public static final ConfigurationSectionScreen.Filter FILTER = (context, key, original) -> {
         if (original == null) return original;
+        if ("preset".equals(key)) {
+            // Picking a preset fills in the values below straight away.
+            return new ConfigurationSectionScreen.Element(original.name(), original.tooltip(),
+                    PresetButton.create(original.name(), original.tooltip()), false);
+        }
         if ("infoLinesMenu".equals(key)) {
             Button button = Button.builder(Component.literal("Edit..."), b -> {
                 Minecraft mc = Minecraft.getInstance();
