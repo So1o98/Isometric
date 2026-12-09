@@ -346,7 +346,20 @@ public final class TileManager {
             }
             memoryBytes += tile.bytes();
         }
+
+        // About once a second, check tiles already on screen for land that isn't marked as shown yet.
+        // A tile can get its picture (e.g. from disk, right after joining) before its chunks' map data
+        // is ready; without this the clouds would stay over that land in that rotation for good.
+        if (now - lastRevealSweep >= 1000) {
+            lastRevealSweep = now;
+            for (Tile t : TILES.values()) {
+                if (t.texture != null) reveal(t, now);
+            }
+        }
     }
+
+    /** Last time the shown-land check ran (milliseconds). */
+    private static long lastRevealSweep = 0;
 
     /** Call once per frame after all drawing: unloads old tiles when over the memory limit. */
     public static void endFrame() {
