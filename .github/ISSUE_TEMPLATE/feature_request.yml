@@ -1,0 +1,27 @@
+name: Suggestion
+description: An idea for something new, or a way to make something better.
+title: "[Suggestion] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What's the idea?
+      description: Describe what you'd like to see. Sketches or screenshots from other mods are welcome.
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help?
+      description: What would it make easier, or what problem does it solve for you?
+
+  - type: dropdown
+    id: loader
+    attributes:
+      label: Which loader do you play on?
+      options:
+        - NeoForge
+        - Fabric
+        - Both / doesn't matter

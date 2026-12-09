@@ -1,0 +1,106 @@
+name: Bug report
+description: Something's broken, crashing, or not working the way it should.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this! The more you can tell me, the quicker I can track it down.
+        Have a quick look through the [open issues](https://github.com/So1o98/Isometric/issues) first, someone might have already reported it.
+
+  - type: dropdown
+    id: loader
+    attributes:
+      label: Mod loader
+      options:
+        - NeoForge
+        - Fabric
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mc-version
+    attributes:
+      label: Minecraft version
+      options:
+        - "1.21.1"
+        - Other (put it in the description)
+    validations:
+      required: true
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: Isometric version
+      description: It's in the jar's file name, e.g. isomap-fabric-1.21.1-1.0.0.jar
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: loader-version
+    attributes:
+      label: Loader version
+      description: The NeoForge or Fabric Loader version from your launcher.
+      placeholder: "e.g. NeoForge 21.1.268 / Fabric Loader 0.18.4"
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - Singleplayer
+        - On a server that has Isometric installed
+        - On a server without Isometric
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What went wrong, and what did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How do I make it happen?
+      description: The steps to get the bug, as best you can.
+      placeholder: |
+        1. Open the map
+        2. Rotate to...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or crash report
+      description: |
+        Upload your `logs/latest.log` (drag the file in), or paste a link from https://mclo.gs.
+        If the game crashed, the crash report is in the `crash-reports` folder.
+
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods
+      description: A modpack name and version, or the list of mods you had installed. Especially anything to do with rendering (Sodium, Iris, Embeddium, Oculus, ImmediatelyFast...).
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or video
+      description: Really helpful for anything visual on the map. Just drag them in.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Quick checks
+      options:
+        - label: I'm on the latest version of Isometric for my Minecraft version.
+        - label: I tried it with only Isometric (and its required mods) installed.
