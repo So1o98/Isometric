@@ -1,4 +1,4 @@
-package com.iso.map.client.compat;
+package com.iso.map.neoforge.compat;
 
 import com.iso.map.IsoMapConfig;
 import com.iso.map.client.waypoint.Waypoint;
@@ -66,13 +66,13 @@ public final class WaystonesCompat {
         });
     }
 
-    /** Every client tick (only called when Waystones is installed, see CompatSetup). */
-    static void tick() {
+    /** Every client tick (only called when Waystones is installed). */
+    public static void tick() {
         if (++ticks % CHECK_EVERY_TICKS != 0 || LISTS.isEmpty()) return;
         apply(false);
     }
 
-    static void onLogout() {
+    public static void onLogout() {
         LISTS.clear();
     }
 

@@ -4,6 +4,8 @@ import com.iso.map.IsoMap;
 import com.iso.map.client.ClientHooks;
 import com.iso.map.client.minimap.InfoDisplay;
 import com.iso.map.client.waypoint.WaypointSharing;
+import com.iso.map.neoforge.compat.WaystonesCompat;
+import net.neoforged.fml.ModList;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.commands.Commands;
@@ -33,6 +35,8 @@ import net.neoforged.neoforge.event.level.ChunkEvent;
 /** NeoForge start-up for the game (never runs on a server): passes NeoForge's events on to ClientHooks. */
 @Mod(value = IsoMap.MODID, dist = Dist.CLIENT)
 public final class IsoMapNeoForgeClient {
+    /** True once Waystones support is running. Its classes are never touched without Waystones installed. */
+    private static boolean waystones = false;
 
     public IsoMapNeoForgeClient(IEventBus modEventBus, ModContainer container) {
         // The Mods list's Config button opens the same settings screen as the map's Settings button.
@@ -60,7 +64,13 @@ public final class IsoMapNeoForgeClient {
     // ---------------------------------------------------------------- start-up
 
     private static void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(ClientHooks::onClientSetup);
+        event.enqueueWork(() -> {
+            ClientHooks.onClientSetup();
+            if (ModList.get().isLoaded("waystones")) {
+                WaystonesCompat.register();
+                waystones = true;
+            }
+        });
     }
 
     private static void registerKeys(RegisterKeyMappingsEvent event) {
@@ -81,10 +91,12 @@ public final class IsoMapNeoForgeClient {
 
     private static void onClientTick(ClientTickEvent.Post event) {
         ClientHooks.onClientTick();
+        if (waystones) WaystonesCompat.tick();
     }
 
     private static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientHooks.onLogout();
+        if (waystones) WaystonesCompat.onLogout();
     }
 
     private static void onChunkLoad(ChunkEvent.Load event) {
