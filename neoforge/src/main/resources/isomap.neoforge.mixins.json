@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.iso.map.neoforge.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ConfigSectionScreenAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

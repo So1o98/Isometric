@@ -11,6 +11,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.function.Consumer;
+
 /**
  * The "Performance preset" button in the settings screen. Clicking it picks the next preset and fills in
  * the threads, memory and other values below it straight away, so you can see what each preset does.
@@ -18,7 +20,8 @@ import org.jetbrains.annotations.Nullable;
 public final class PresetButton {
     private PresetButton() {}
 
-    public static AbstractWidget create(@Nullable Component name, @Nullable Component tooltip) {
+    /** {@code refresh} redraws the settings page so the new values show (each loader knows how). */
+    public static AbstractWidget create(@Nullable Component name, @Nullable Component tooltip, Consumer<Screen> refresh) {
         CycleButton<Preset> button = CycleButton.<Preset>builder(p -> Component.literal(p.name()))
                 .withValues(Preset.values())
                 .withInitialValue(IsoMapConfig.PRESET.get())
@@ -30,7 +33,7 @@ public final class PresetButton {
                             Minecraft mc = Minecraft.getInstance();
                             mc.tell(() -> {
                                 Screen screen = mc.screen;
-                                if (screen != null) screen.resize(mc, screen.width, screen.height);
+                                if (screen != null) refresh.accept(screen);
                             });
                         });
         if (tooltip != null) button.setTooltip(Tooltip.create(tooltip));

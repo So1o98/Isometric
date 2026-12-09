@@ -4,6 +4,7 @@ import com.iso.map.IsoMap;
 import com.iso.map.client.minimap.InfoLinesScreen;
 import com.iso.map.client.screen.MapCleanupScreen;
 import com.iso.map.client.screen.PresetButton;
+import com.iso.map.fabric.mixin.ConfigSectionScreenAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -23,7 +24,7 @@ public final class IsoMapSettings {
         if ("preset".equals(key)) {
             // Picking a preset fills in the values below straight away.
             return new ConfigurationSectionScreen.Element(original.name(), original.tooltip(),
-                    PresetButton.create(original.name(), original.tooltip()), false);
+                    PresetButton.create(original.name(), original.tooltip(), IsoMapSettings::refresh), false);
         }
         if ("infoLinesMenu".equals(key)) {
             Button button = Button.builder(Component.literal("Edit..."), b -> {
@@ -43,6 +44,13 @@ public final class IsoMapSettings {
     };
 
     private IsoMapSettings() {}
+
+    /** Redraws a settings page with the current values. */
+    private static void refresh(Screen screen) {
+        if (screen instanceof ConfigurationSectionScreen section) {
+            ((ConfigSectionScreenAccessor) section).isomap$rebuild();
+        }
+    }
 
     /** The settings screen, for any parent screen. */
     public static Screen create(Screen parent) {
