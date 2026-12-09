@@ -6,8 +6,6 @@ plugins {
 
 neoForge {
     version = neo_version
-    // The same access transformer as common (it's packed into the jar from common's resources).
-    accessTransformers.from(project(':common').file('src/main/resources/META-INF/accesstransformer.cfg').absolutePath)
     parchment {
         minecraftVersion = parchment_minecraft_version
         mappingsVersion = parchment_mappings_version

@@ -306,8 +306,8 @@ public final class ModelIcons {
     private static List<ModelPart> ageableHeads(EntityModel<?> model) {
         List<ModelPart> out = new ArrayList<>();
         try {
-            // headParts() is made public by the access transformer / widener.
-            for (ModelPart p : ((AgeableListModel<?>) model).headParts()) {
+            // headParts() is protected; the AgeableListModelAccessor mixin lets us call it.
+            for (ModelPart p : ((com.iso.map.mixin.AgeableListModelAccessor) model).isomap$headParts()) {
                 if (p != null) out.add(p);
             }
         } catch (Throwable ignored) {

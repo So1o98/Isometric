@@ -6,8 +6,6 @@ plugins {
 
 neoForge {
     neoFormVersion = neo_form_version
-    // Opens up two Minecraft fields/methods we read (see META-INF/accesstransformer.cfg).
-    accessTransformers.from(file('src/main/resources/META-INF/accesstransformer.cfg').absolutePath)
     parchment {
         minecraftVersion = parchment_minecraft_version
         mappingsVersion = parchment_mappings_version

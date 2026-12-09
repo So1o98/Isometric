@@ -125,6 +125,6 @@ public final class MapClouds {
      * (LevelRenderer.ticks is made public by the access transformer / widener.)
      */
     private static double rendererTicks(Minecraft mc, ClientLevel level) {
-        return mc.levelRenderer != null ? mc.levelRenderer.ticks : level.getGameTime();
+        return mc.levelRenderer != null ? ((com.iso.map.mixin.LevelRendererAccessor) mc.levelRenderer).isomap$ticks() : level.getGameTime();
     }
 }

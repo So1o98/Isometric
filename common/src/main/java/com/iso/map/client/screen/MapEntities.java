@@ -384,8 +384,8 @@ public final class MapEntities {
         if (model instanceof HeadedModel headed) return firstCube(headed.getHead());
         if (model instanceof HierarchicalModel<?> hierarchical) return namedHeadCube(hierarchical.root());
         if (model instanceof AgeableListModel<?> ageable) {
-            // headParts() is made public by the access transformer / widener.
-            for (ModelPart head : ageable.headParts()) {
+            // headParts() is protected; the AgeableListModelAccessor mixin lets us call it.
+            for (ModelPart head : ((com.iso.map.mixin.AgeableListModelAccessor) ageable).isomap$headParts()) {
                 if (head != null) return firstCube(head);
             }
         }
