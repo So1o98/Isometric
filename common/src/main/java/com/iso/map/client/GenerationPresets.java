@@ -20,6 +20,14 @@ public final class GenerationPresets {
 
     private static Preset lastPreset = null;
     private static int ticks = 0;
+    /**
+     * For a few seconds after a preset is applied, a mismatch means the settings file was reloaded from
+     * disk with the old values (this happens on Fabric right after the settings screen saves), not that
+     * you changed something by hand. During that time the preset is applied again instead.
+     */
+    private static long reapplyUntil = 0;
+    private static final long REAPPLY_MS = 5000;
+    private static boolean warnedNotLoaded = false;
 
     private GenerationPresets() {}
 
@@ -30,6 +38,10 @@ public final class GenerationPresets {
             check();
         } catch (IllegalStateException e) {
             // settings not loaded yet (very early in start-up): try again next second
+            if (!warnedNotLoaded) {
+                warnedNotLoaded = true;
+                LOGGER.warn("IsoMap: settings not ready for the performance preset yet ({})", e.getMessage());
+            }
         }
     }
 
@@ -37,11 +49,21 @@ public final class GenerationPresets {
         Preset p = IsoMapConfig.PRESET.get();
         if (lastPreset == null || p != lastPreset) {
             // First check after starting, or the preset was just changed: apply it.
+            if (lastPreset != null) LOGGER.info("IsoMap: performance preset changed to {}", p);
             lastPreset = p;
-            if (p != Preset.CUSTOM) apply(valuesFor(p), p);
+            if (p != Preset.CUSTOM) {
+                apply(valuesFor(p), p);
+                reapplyUntil = System.currentTimeMillis() + REAPPLY_MS;
+            }
+            return;
+        }
+        if (p != Preset.CUSTOM && !matches(valuesFor(p)) && System.currentTimeMillis() < reapplyUntil) {
+            // The old values came back from the settings file: put the preset's values back.
+            apply(valuesFor(p), p);
             return;
         }
         if (p != Preset.CUSTOM && !matches(valuesFor(p))) {
+            LOGGER.info("IsoMap: a performance setting was changed by hand, preset is now CUSTOM");
             // One of the preset's settings was changed by hand: keep it, and call it CUSTOM.
             IsoMapConfig.PRESET.set(Preset.CUSTOM);
             IsoMapConfig.SPEC.save();
