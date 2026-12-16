@@ -108,7 +108,6 @@ public final class TileManager {
         boolean baking;
         boolean linear; // texture currently uses smooth filtering
         long lastUsed;
-        long readyAt;   // when the current image was uploaded (ms)
         long appearAt;  // when this tile first got an image (ms) - redraws don't change it
         boolean rises;  // true only if this tile brought new land onto the map (plays the rise animation)
         int retries;    // times an "empty" mark has been checked again (see stillEmpty)
@@ -338,7 +337,6 @@ public final class TileManager {
                 tile.glow = null;
             }
 
-            tile.readyAt = now;
             boolean newLand = reveal(tile, now);
             if (appearing) {
                 tile.appearAt = now;
@@ -407,10 +405,15 @@ public final class TileManager {
             float alpha = 1f;
             if (wanted.texture != null) {
                 show = wanted;
-                // Just finished: fade it in over the version that was showing before.
-                long age = now - wanted.readyAt;
+                // A sharper version that just got its first picture: fade it in over the version that was
+                // showing before. Only when this tile first appears: a redraw of a tile already on screen
+                // (new chunks explored nearby) just swaps in, since it looks almost the same anyway.
+                // And only over an up-to-date version: an out-of-date one is missing the newly explored
+                // land, so that part would fade in from the white sky behind it (a white flash).
+                long age = now - wanted.appearAt;
                 if (age < FADE_MS) {
                     under = closestReady(tx, tz, v.rot(), wantedRes, wantedRes);
+                    if (under != null && (under.dirty || under.baking)) under = null;
                     if (under != null) alpha = Math.max(0.05f, age / (float) FADE_MS);
                 }
             } else {
