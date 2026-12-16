@@ -157,6 +157,8 @@
   "isomap.configuration.sharePlayerPositions": "Share player positions",
   "isomap.configuration.playerRange": "Player range",
   "isomap.configuration.hideSneaking": "Hide sneaking players",
+  "isomap.configuration.shareAllZones": "Share all zones",
+  "isomap.configuration.shareAllZones.tooltip": "Every zone a player draws on their map is shown to everyone, without them choosing to share it.",
   "isomap.configuration.autoShareStructures": "Auto-share new structures",
   "isomap.configuration.autoShareWaystones": "Auto-share new waystones",
   "isomap.configuration.mapCleanupMenu": "Saved maps"

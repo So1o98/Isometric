@@ -8,6 +8,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import com.iso.map.network.IsoMapNetwork;
 import com.iso.map.network.PlayerPositionsPayload;
 import com.iso.map.network.StructureFoundPayload;
+import com.iso.map.network.ZoneSyncPayload;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import fuzs.forgeconfigapiport.fabric.api.neoforge.v4.client.ConfigScreenFactoryRegistry;
@@ -82,6 +83,8 @@ public final class IsoMapFabricClient implements ClientModInitializer {
                 (payload, context) -> IsoMapNetwork.onStructureFound(payload));
         ClientPlayNetworking.registerGlobalReceiver(PlayerPositionsPayload.TYPE,
                 (payload, context) -> IsoMapNetwork.onPlayerPositions(payload));
+        ClientPlayNetworking.registerGlobalReceiver(ZoneSyncPayload.TYPE,
+                (payload, context) -> IsoMapNetwork.onZoneSync(payload));
 
         // The commands the shared-waypoint chat buttons run. Handled in your own game, never sent to the server.
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) ->

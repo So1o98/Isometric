@@ -35,4 +35,12 @@ public interface MapOverlay {
     default Component tooltip(ResourceKey<Level> dimension, int blockX, int blockZ) {
         return null;
     }
+
+    /**
+     * True when this overlay has nothing at all to draw right now, so the map can skip it completely.
+     * Optional: the default says there might be something.
+     */
+    default boolean isEmpty() {
+        return false;
+    }
 }

@@ -9,6 +9,10 @@ import com.iso.map.client.render.CloudRenderer;
 import com.iso.map.client.render.IsoRenderer;
 import com.iso.map.client.render.TileManager;
 import com.iso.map.client.waypoint.*;
+import com.iso.map.client.zone.Zone;
+import com.iso.map.client.zone.ZoneEditScreen;
+import com.iso.map.client.zone.Zones;
+import com.iso.map.zone.ZoneShape;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -131,6 +135,18 @@ public class IsoMapScreen extends Screen {
 
     /** The right-click menu, while it's open. */
     private MapContextMenu menu;
+
+    // Drawing a zone: the tool is switched on with Z (or the right-click menu), then you hold the left
+    // mouse button and draw around an area. Bringing the line back to the start closes the loop.
+    private boolean zoneTool = false;
+    /** The blocks the line has gone through so far: {x, y, z} each. */
+    private final List<int[]> lasso = new ArrayList<>();
+    /** Furthest the line has been from where it started (blocks), so it can't close the moment it starts. */
+    private int lassoReach = 0;
+    /** Height used for the line where nothing is explored yet (the last block it went over). */
+    private int lassoY = 64;
+    /** Blocks the line needs before coming back to the start closes it. */
+    private static final int LASSO_MIN_BLOCKS = 8;
 
     /** A short message shown at the bottom of the map for a moment. */
     private String flashText;
@@ -677,6 +693,14 @@ public class IsoMapScreen extends Screen {
         int x = hit[0], y = hit[1] + 1, z = hit[2]; // standing on top of the block
         entries.add(new MapContextMenu.Entry("New waypoint here",
                 () -> this.minecraft.setScreen(WaypointEditScreen.create(this, x, y, z))));
+        // A zone here: change or delete it (only your own).
+        Zone zone = Zones.at(x, z);
+        if (zone != null && Zones.canEdit(zone)) {
+            entries.add(new MapContextMenu.Entry("Edit zone \"" + zone.name + "\"",
+                    () -> this.minecraft.setScreen(new ZoneEditScreen(this, zone))));
+            entries.add(new MapContextMenu.Entry("Delete zone", () -> confirmDeleteZone(zone)));
+        }
+        entries.add(new MapContextMenu.Entry("Draw a zone (Z)", this::startZoneTool));
         entries.add(new MapContextMenu.Entry("Centre map here", () -> glideTo(x, y, z)));
         entries.add(new MapContextMenu.Entry("Copy coordinates", () -> copyCoords(x, y, z)));
         if (Services.PLATFORM.isModLoaded("openpartiesandclaims")) addClaimEntries(entries, x, z);
@@ -730,9 +754,143 @@ public class IsoMapScreen extends Screen {
                 Component.literal("\"" + w.name + "\" will be deleted. This can't be undone.")));
     }
 
+    private void confirmDeleteZone(Zone zone) {
+        this.minecraft.setScreen(new ConfirmScreen(yes -> {
+            if (yes) Zones.remove(zone);
+            this.minecraft.setScreen(this);
+        }, Component.literal("Delete zone?"),
+                Component.literal("\"" + zone.name + "\" will be deleted. This can't be undone.")));
+    }
+
     private void flash(String text) {
         flashText = text;
         flashUntil = System.currentTimeMillis() + FLASH_MS;
+    }
+
+    // ---------------------------------------------------------------- drawing zones
+
+    /** Switches the zone tool on: the next left-button drag draws a zone instead of moving the map. */
+    private void startZoneTool() {
+        menu = null;
+        if (!Zones.canSave()) return;
+        if (CaveView.mapLayer() != CaveView.SURFACE) {
+            flash("Zones are drawn on the surface view: press V to switch back to it.");
+            return;
+        }
+        zoneTool = true;
+        lasso.clear();
+        lassoReach = 0;
+        if (this.minecraft.player != null) lassoY = this.minecraft.player.getBlockY() - 1; // until it finds land
+    }
+
+    private void stopZoneTool() {
+        zoneTool = false;
+        lasso.clear();
+        lassoReach = 0;
+    }
+
+    /**
+     * The block for a point on screen while drawing: the explored block under the mouse, or where
+     * nothing is explored, the spot at the height the line was last at.
+     */
+    private int[] lassoBlock(double mouseX, double mouseY) {
+        int[] hit = blockAt(mouseX, mouseY, minY(), maxY());
+        if (hit != null) {
+            lassoY = hit[1];
+            return new int[]{hit[0], hit[1], hit[2]};
+        }
+        // Where the line of sight from the camera meets the flat level lassoY (the same maths as blockAt).
+        double cx = this.width / 2.0;
+        double cy = (mapTop + mapBottom) / 2.0;
+        double gx = camX + (mouseX - cx) / zoomGui();
+        double gy = camY + (mouseY - cy) / zoomGui();
+        double b = gy + 2.0 * lassoY;
+        int i = (int) Math.floor((b + gx / 2.0) / 2.0);
+        int j = (int) Math.floor((b - gx / 2.0) / 2.0);
+        return new int[]{worldXOf(i, j, rotation), lassoY, worldZOf(i, j, rotation)};
+    }
+
+    /** Extends the line to the block under the mouse, filling any gap from the last block. */
+    private void extendLasso(double mouseX, double mouseY) {
+        int[] b = lassoBlock(mouseX, mouseY);
+        if (lasso.isEmpty()) {
+            lasso.add(b);
+            return;
+        }
+        int[] last = lasso.get(lasso.size() - 1);
+        if (last[0] == b[0] && last[2] == b[2]) return;
+        if (lasso.size() > ZoneShape.MAX_POINTS) return; // far too long: stop adding
+        List<int[]> steps = ZoneShape.line(last[0], last[2], b[0], b[2]);
+        for (int k = 1; k < steps.size(); k++) { // the first is the last block, already there
+            int[] s = steps.get(k);
+            lasso.add(new int[]{s[0], b[1], s[1]});
+        }
+        int[] start = lasso.get(0);
+        int reach = Math.max(Math.abs(b[0] - start[0]), Math.abs(b[2] - start[2]));
+        lassoReach = Math.max(lassoReach, reach);
+
+        // Back next to where it started, after going a little way out: the loop is closed.
+        if (lasso.size() >= LASSO_MIN_BLOCKS && lassoReach >= 3 && reach <= 1) finishLasso();
+    }
+
+    /** True when the line's end is right next to its start (closing it now makes a loop). */
+    private boolean lassoCanClose() {
+        if (lasso.size() < LASSO_MIN_BLOCKS || lassoReach < 3) return false;
+        int[] s = lasso.get(0), e = lasso.get(lasso.size() - 1);
+        return Math.max(Math.abs(e[0] - s[0]), Math.abs(e[2] - s[2])) <= 1;
+    }
+
+    /** Joins the line back to its start, works out the zone, and opens the window to name it. */
+    private void finishLasso() {
+        List<int[]> path = new ArrayList<>();
+        for (int[] p : lasso) path.add(new int[]{p[0], p[2]});
+        stopZoneTool();
+        int[] outline = ZoneShape.simplify(path);
+        if (outline.length < 6) {
+            flash("Too small for a zone: draw a loop around an area.");
+            return;
+        }
+        if (!ZoneShape.isValidOutline(outline)) {
+            flash("Too big for a zone (at most " + ZoneShape.MAX_SIZE + " blocks across).");
+            return;
+        }
+        this.minecraft.setScreen(ZoneEditScreen.create(this, outline));
+    }
+
+    /** The line being drawn, and a hint at the bottom of the map while the tool is on. */
+    private void drawLasso(GuiGraphics graphics) {
+        if (!zoneTool) return;
+        String hint = lasso.isEmpty()
+                ? "Drawing a zone: hold the left mouse button and draw around an area. Esc to cancel."
+                : "Bring the line back to the start to finish (or let go to join it up).";
+        graphics.drawCenteredString(this.font, hint, this.width / 2, mapBottom - 14, 0xFFFF55);
+        if (lasso.isEmpty()) return;
+
+        double zg = zoomGui();
+        double cx = this.width / 2.0;
+        double cy = (mapTop + mapBottom) / 2.0;
+        int n = lasso.size();
+        double[] xs = new double[n], ys = new double[n];
+        for (int k = 0; k < n; k++) {
+            int[] p = lasso.get(k);
+            int i = IsoRenderer.rotI(p[0], p[2], rotation);
+            int j = IsoRenderer.rotJ(p[0], p[2], rotation);
+            // The middle of the block's top face.
+            xs[k] = cx + ((i - j) * 2 - camX) * zg;
+            ys[k] = cy + (i + j - 2.0 * p[1] + 1 - camY) * zg;
+        }
+        boolean closing = lassoCanClose();
+        graphics.drawManaged(() -> {
+            for (int k = 1; k < n; k++) {
+                line(graphics, xs[k - 1], ys[k - 1], xs[k], ys[k], 0xF0FFFFFF);
+                line(graphics, xs[k - 1] + 1, ys[k - 1], xs[k] + 1, ys[k], 0xF0FFFFFF); // two pixels thick
+            }
+            // The starting point: a small square that grows when the line is close enough to close.
+            int r = closing ? 4 : 2;
+            int sx = (int) xs[0], sy = (int) ys[0];
+            graphics.fill(sx - r - 1, sy - r - 1, sx + r + 2, sy + r + 2, 0xFF000000);
+            graphics.fill(sx - r, sy - r, sx + r + 1, sy + r + 1, closing ? 0xFF55FF55 : 0xFFFFFF55);
+        });
     }
 
     // ---------------------------------------------------------------- rotation snapshot
@@ -987,6 +1145,7 @@ public class IsoMapScreen extends Screen {
                 && CaveView.mapLayer() == CaveView.SURFACE) {
             overlayTip = Overlays.tooltip(this.minecraft.level.dimension(), hovered[0], hovered[2]);
         }
+        drawLasso(graphics);
         drawPlayer(graphics, partialTick);
         if (showWaypoints && IsoMapConfig.OFFSCREEN_ARROWS.get()) {
             hoveredArrow = drawOffscreenArrows(graphics, hx, hy);
@@ -1477,6 +1636,16 @@ public class IsoMapScreen extends Screen {
 
         boolean inMap = mouseY >= mapTop && mouseY < mapBottom && fadeFromRot < 0 && pendingRot < 0;
         if (!inMap) return false;
+        if (zoneTool) {
+            if (button == 0) { // start drawing the zone's outline
+                lasso.clear();
+                lassoReach = 0;
+                extendLasso(mouseX, mouseY);
+            } else {
+                stopZoneTool(); // any other button cancels
+            }
+            return true;
+        }
         if (button == 0 && hoveredArrow != null) { // click an off-screen arrow: go there
             glideTo(hoveredArrow.x, hoveredArrow.y, hoveredArrow.z);
             return true;
@@ -1490,6 +1659,10 @@ public class IsoMapScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (button == 0 && zoneTool) { // drawing a zone: the drag draws the line instead of moving the map
+            if (!lasso.isEmpty()) extendLasso(mouseX, mouseY);
+            return true;
+        }
         if (button == 0) {
             menu = null;
             if (fadeFromRot >= 0 || rotateNextFrame) return true; // hold still for the short rotation fade
@@ -1505,6 +1678,16 @@ public class IsoMapScreen extends Screen {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        // Let go while drawing a zone: join the end back to the start.
+        if (button == 0 && zoneTool && !lasso.isEmpty()) {
+            finishLasso();
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -1534,6 +1717,15 @@ public class IsoMapScreen extends Screen {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (menu != null && keyCode == GLFW.GLFW_KEY_ESCAPE) { // Esc closes the menu first, not the map
             menu = null;
+            return true;
+        }
+        if (zoneTool && keyCode == GLFW.GLFW_KEY_ESCAPE) { // Esc stops drawing a zone, not the map
+            stopZoneTool();
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_Z) {
+            if (zoneTool) stopZoneTool();
+            else startZoneTool();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_R) {

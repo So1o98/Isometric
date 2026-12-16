@@ -2,6 +2,7 @@ package com.iso.map.network;
 
 import com.iso.map.client.multiplayer.RemotePlayers;
 import com.iso.map.client.waypoint.AutoWaypoints;
+import com.iso.map.client.zone.Zones;
 
 /**
  * The messages between the server and your game. Each loader registers them as "optional", so the
@@ -23,5 +24,9 @@ public final class IsoMapNetwork {
 
     public static void onPlayerPositions(PlayerPositionsPayload payload) {
         RemotePlayers.update(payload);
+    }
+
+    public static void onZoneSync(ZoneSyncPayload payload) {
+        Zones.onSync(payload);
     }
 }
