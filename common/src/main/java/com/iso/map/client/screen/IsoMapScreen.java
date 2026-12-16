@@ -908,6 +908,35 @@ public class IsoMapScreen extends Screen {
         line(graphics, a[0] + 1, a[1], b[0] + 1, b[1], colour);
     }
 
+    // ---------------------------------------------------------------- rotation snapshot
+
+    /**
+     * Copies the finished map area (tiles and clouds) as it is on screen right now into one flat
+     * picture, so it can be faded out as a whole after rotating.
+     */
+    private void captureSnapshot() {
+        RenderTarget main = this.minecraft.getMainRenderTarget();
+        int w = main.width, h = main.height;
+        if (snapshot == null) {
+            snapshot = new TextureTarget(w, h, false, Minecraft.ON_OSX);
+        } else if (snapshot.width != w || snapshot.height != h) {
+            snapshot.resize(w, h, Minecraft.ON_OSX);
+        }
+
+        // Copy the screen's pixels into the snapshot (only the map area: the map's clip box is still on).
+        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+        GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, snapshot.frameBufferId);
+        GlStateManager._glBlitFrameBuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+
+        // Make the picture fully solid, so it fades evenly everywhere.
+        snapshot.bindWrite(false);
+        RenderSystem.colorMask(false, false, false, true);
+        RenderSystem.clearColor(0f, 0f, 0f, 1f);
+        RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+        RenderSystem.colorMask(true, true, true, true);
+        main.bindWrite(true);
+    }
+
     /** Draws the snapshot over the map area, see-through by the given amount (1 = solid). */
     private void drawSnapshot(GuiGraphics graphics, float alpha) {
         if (snapshot == null) return;
