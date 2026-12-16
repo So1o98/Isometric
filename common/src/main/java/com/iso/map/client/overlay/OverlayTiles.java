@@ -201,49 +201,89 @@ public final class OverlayTiles {
         });
     }
 
-    /** Paints each coloured block's top (a flat diamond), back to front, so nearer ones cover further ones. */
+    /**
+     * Paints each coloured block's top (a flat diamond), back to front, so nearer ones cover further ones.
+     *
+     * Blocks that aren't coloured still take part: anything standing in front (a tree, a cliff, a wall)
+     * rubs out the colour behind it, over its top and down its sides. Without that, the colour of ground
+     * hidden behind a tree would be painted across the tree.
+     */
     private static NativeImage bake(MapData d, int[] colours, int x0, int z0, int rot, int s, int[] origin) {
         int span = TILE + 2 * RING;
-        int n = span * span;
-        long[] order = new long[n];
-        int[] sx = new int[n], sy = new int[n], col = new int[n];
-        int count = 0;
+
+        // 1. Where the coloured blocks are on screen (this sets the picture's size).
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+        boolean anyColour = false;
         for (int bz = 0; bz < span; bz++) {
             for (int bx = 0; bx < span; bx++) {
-                int c = colours[bz * span + bx];
-                if ((c >>> 24) == 0) continue;
+                if ((colours[bz * span + bx] >>> 24) == 0) continue;
                 int x = x0 - RING + bx, z = z0 - RING + bz;
                 int lx = x - d.originX, lz = z - d.originZ;
                 if (!d.isKnown(lx, lz)) continue;
                 int y = topOf(d, lx, lz);
                 int i = IsoRenderer.rotI(x, z, rot), j = IsoRenderer.rotJ(x, z, rot);
-                sx[count] = (i - j) * 2;
-                sy[count] = i + j - 2 * y;
-                col[count] = c;
+                minX = Math.min(minX, (i - j) * 2);
+                maxX = Math.max(maxX, (i - j) * 2);
+                minY = Math.min(minY, i + j - 2 * y);
+                maxY = Math.max(maxY, i + j - 2 * y);
+                anyColour = true;
+            }
+        }
+        if (!anyColour) return null;
+
+        // 2. Every recorded column around here (coloured or not), with the height of its top.
+        int area = d.size;
+        int n = area * area;
+        long[] order = new long[n];
+        int[] sx = new int[n], sy = new int[n], col = new int[n], drop = new int[n];
+        int[] tops = new int[n];
+        for (int lz = 0; lz < area; lz++) {
+            for (int lx = 0; lx < area; lx++) {
+                tops[lz * area + lx] = d.isKnown(lx, lz) ? topOf(d, lx, lz) : Integer.MIN_VALUE;
+            }
+        }
+        int count = 0;
+        for (int lz = 0; lz < area; lz++) {
+            for (int lx = 0; lx < area; lx++) {
+                int y = tops[lz * area + lx];
+                if (y == Integer.MIN_VALUE) continue;
+                int x = d.originX + lx, z = d.originZ + lz;
+                int i = IsoRenderer.rotI(x, z, rot), j = IsoRenderer.rotJ(x, z, rot);
+                int px = (i - j) * 2, py = i + j - 2 * y;
+                // Skip columns that can't reach the picture (their top and sides are all off it).
+                if (px + 2 < minX - 2 || px - 2 > maxX + 2 || py > maxY + 2) continue;
+
+                int bx = x - (x0 - RING), bz = z - (z0 - RING);
+                boolean inSpan = bx >= 0 && bz >= 0 && bx < span && bz < span;
+                sx[count] = px;
+                sy[count] = py;
+                col[count] = inSpan ? colours[bz * span + bx] : 0;
+                // How far its sides show: down to the lower of the two columns in front of it.
+                // (Further down, those columns are in front and rub out or paint their own part.)
+                int lowest = Math.min(frontTop(d, tops, area, i + 1, j, rot), frontTop(d, tops, area, i, j + 1, rot));
+                drop[count] = lowest == Integer.MIN_VALUE ? 0 : Math.max(0, y - lowest);
                 order[count] = ((long) (i + j) << 21) + count; // back to front, then by position
-                minX = Math.min(minX, sx[count]);
-                maxX = Math.max(maxX, sx[count]);
-                minY = Math.min(minY, sy[count]);
-                maxY = Math.max(maxY, sy[count]);
                 count++;
             }
         }
-        if (count == 0) return null;
         Arrays.sort(order, 0, count);
 
+        // 3. Paint back to front: coloured tops get their colour, everything else rubs out what's behind.
         // One extra see-through pixel all round, so the edges can be softened without dark lines.
         int left = minX * s - 2 * s - 1, top = minY * s - 1;
         int w = (maxX - minX) * s + 4 * s + 2, h = (maxY - minY) * s + 2 * s + 2;
         int[] px = new int[w * h];
+        boolean anyLeft = false;
         for (int k = 0; k < count; k++) {
             int idx = (int) (order[k] & ((1L << 21) - 1));
-            int c = col[idx];
+            int c = (col[idx] >>> 24) == 0 ? 0 : col[idx];
             if (s == 1) {
                 // Exactly the shape of a block's top on the colour map: 2 pixels, then 4 below.
                 int cx = sx[idx] - left, ry = sy[idx] - top;
                 fillRow(px, w, h, ry, cx - 1, cx + 1, c);
                 fillRow(px, w, h, ry + 1, cx - 2, cx + 2, c);
+                // Its sides (never coloured).
+                for (int r = 0; r < 2 * drop[idx]; r++) fillRow(px, w, h, ry + 2 + r, cx - 2, cx + 2, 0);
             } else {
                 double cx = sx[idx] * s - left;
                 int rowTop = sy[idx] * s - top;
@@ -252,8 +292,26 @@ public final class OverlayTiles {
                     double half = 2.0 * s * (1 - dy);
                     fillRow(px, w, h, rowTop + r, (int) Math.round(cx - half), (int) Math.round(cx + half), c);
                 }
+                // Its sides: from the middle of its top down, as wide as the block.
+                int xa = (int) Math.round(cx - 2.0 * s), xb = (int) Math.round(cx + 2.0 * s);
+                for (int r = s; r < s + 2 * s * drop[idx] + s; r++) fillRow(px, w, h, rowTop + r, xa, xb, 0);
+                // ...but put back the colour of its own top's lower half, which the sides just covered.
+                if (c != 0) {
+                    for (int r = s; r < 2 * s; r++) {
+                        double dy = Math.abs(r + 0.5 - s) / s;
+                        double half = 2.0 * s * (1 - dy);
+                        fillRow(px, w, h, rowTop + r, (int) Math.round(cx - half), (int) Math.round(cx + half), c);
+                    }
+                }
             }
         }
+        for (int p : px) {
+            if (p != 0) {
+                anyLeft = true;
+                break;
+            }
+        }
+        if (!anyLeft) return null; // everything coloured is hidden behind something
 
         bleed(px, w, h);
         NativeImage img = new NativeImage(w, h, true);
@@ -267,6 +325,15 @@ public final class OverlayTiles {
         origin[0] = left;
         origin[1] = top;
         return img;
+    }
+
+    /** The top of the column at rotated grid (i, j), or MIN_VALUE if it isn't recorded or is outside the area. */
+    private static int frontTop(MapData d, int[] tops, int area, int i, int j, int rot) {
+        int x = rot == 1 ? j : rot == 2 ? -i : rot == 3 ? -j : i;
+        int z = rot == 1 ? -i : rot == 2 ? -j : rot == 3 ? i : j;
+        int lx = x - d.originX, lz = z - d.originZ;
+        if (lx < 0 || lz < 0 || lx >= area || lz >= area) return Integer.MIN_VALUE;
+        return tops[lz * area + lx];
     }
 
     /** Colours pixels xa (included) to xb (not included) on one row. */

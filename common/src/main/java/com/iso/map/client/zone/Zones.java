@@ -384,8 +384,12 @@ public final class Zones {
                     for (int lx = 0; lx < 16; lx++) {
                         int x = chunkX * 16 + lx;
                         if (!s.contains(x, z)) continue;
+                        // On the edge if any of the 8 blocks around it is outside: diagonal edges then join up
+                        // into a solid line, instead of blocks only touching at their corners.
                         boolean edge = !s.contains(x - 1, z) || !s.contains(x + 1, z)
-                                || !s.contains(x, z - 1) || !s.contains(x, z + 1);
+                                || !s.contains(x, z - 1) || !s.contains(x, z + 1)
+                                || !s.contains(x - 1, z - 1) || !s.contains(x + 1, z - 1)
+                                || !s.contains(x - 1, z + 1) || !s.contains(x + 1, z + 1);
                         colours[lz * 16 + lx] = ((edge ? ALPHA_EDGE : ALPHA_INSIDE) << 24) | rgb;
                     }
                 }
