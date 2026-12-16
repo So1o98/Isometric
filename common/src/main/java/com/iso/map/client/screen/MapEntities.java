@@ -132,9 +132,13 @@ public final class MapEntities {
         spots.sort(Comparator.comparingInt(Spot::y)); // back to front
 
         // Dots first, then icons on top (each slightly nearer the screen than the last).
-        for (Spot s : spots) {
-            if (!icons.contains(s.entity())) drawDot(g, s);
-        }
+        // All the dots are collected and sent to the graphics card in one go: drawing them one
+        // by one meant two separate draws per mob, which got slow with lots of mobs around.
+        g.drawManaged(() -> {
+            for (Spot s : spots) {
+                if (!icons.contains(s.entity())) drawDot(g, s);
+            }
+        });
         g.pose().pushPose();
         for (Spot s : spots) {
             if (!icons.contains(s.entity())) continue;

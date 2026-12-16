@@ -12,12 +12,14 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -302,14 +304,15 @@ public final class ExploredMap {
             }
         }
 
-        LevelChunkSection[] sections = chunk.getSections();
-        ChunkSnapshot.Builder builder = new ChunkSnapshot.Builder();
+        // First work out which heights each column keeps (NONE = empty column).
+        int[] tops = new int[256];
+        int[] bottoms = new int[256];
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
                 int i = lz * 16 + lx;
                 int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
                 if (top < minY) { // empty column (void)
-                    builder.beginColumn(i, MapData.NONE);
+                    tops[i] = MapData.NONE;
                     continue;
                 }
 
@@ -323,10 +326,23 @@ public final class ExploredMap {
                 if (f == MapData.NONE) f = top;
                 int bottom = Math.max(minY, Math.max(f - DEPTH_BELOW_FLOOR, top - MAX_BELOW_TOP));
                 if (bottom > top) bottom = top;
-
-                addColumn(builder, level, chunk, sections, blockColors, pos, i,
-                        baseX + lx, baseZ + lz, lx, lz, bottom, top);
+                tops[i] = top;
+                bottoms[i] = bottom;
             }
+        }
+
+        // Then the biome colours for the whole chunk in one go, and the blocks column by column.
+        ColumnColours colours = columnColours(level, baseX, baseZ, tops);
+        LevelChunkSection[] sections = chunk.getSections();
+        ChunkSnapshot.Builder builder = new ChunkSnapshot.Builder();
+        for (int i = 0; i < 256; i++) {
+            if (tops[i] == MapData.NONE) {
+                builder.beginColumn(i, MapData.NONE);
+                continue;
+            }
+            int lx = i & 15, lz = i >> 4;
+            addColumn(builder, level, chunk, sections, blockColors, pos, i,
+                    baseX + lx, baseZ + lz, lx, lz, bottoms[i], tops[i], colours);
         }
         boolean firstTime = storage.get(cp.x, cp.z) == null; // never explored before?
         if (storage.put(cp.x, cp.z, builder.build())) {
@@ -354,8 +370,9 @@ public final class ExploredMap {
         BlockColors blockColors = Minecraft.getInstance().getBlockColors();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         LevelChunkSection[] sections = chunk.getSections();
-        ChunkSnapshot.Builder builder = new ChunkSnapshot.Builder();
 
+        // First find each column's cave floor (NONE = solid rock, nothing to draw).
+        int[] tops = new int[256];
         for (int lz = 0; lz < 16; lz++) {
             for (int lx = 0; lx < 16; lx++) {
                 int i = lz * 16 + lx;
@@ -379,14 +396,23 @@ public final class ExploredMap {
                         }
                     }
                 }
-                if (top == MapData.NONE) { // solid rock (or a drop too deep to see the bottom)
-                    builder.beginColumn(i, MapData.NONE);
-                    continue;
-                }
-                int bottom = Math.max(minY, top - CAVE_BELOW_FLOOR);
-                addColumn(builder, level, chunk, sections, blockColors, pos, i,
-                        baseX + lx, baseZ + lz, lx, lz, bottom, top);
+                tops[i] = top; // NONE for solid rock (or a drop too deep to see the bottom)
             }
+        }
+
+        // Then the biome colours for the whole chunk in one go, and the blocks column by column.
+        ColumnColours colours = columnColours(level, baseX, baseZ, tops);
+        ChunkSnapshot.Builder builder = new ChunkSnapshot.Builder();
+        for (int i = 0; i < 256; i++) {
+            int top = tops[i];
+            if (top == MapData.NONE) {
+                builder.beginColumn(i, MapData.NONE);
+                continue;
+            }
+            int lx = i & 15, lz = i >> 4;
+            int bottom = Math.max(minY, top - CAVE_BELOW_FLOOR);
+            addColumn(builder, level, chunk, sections, blockColors, pos, i,
+                    baseX + lx, baseZ + lz, lx, lz, bottom, top, colours);
         }
         boolean firstTime = store.get(cp.x, cp.z) == null;
         if (store.put(cp.x, cp.z, builder.build())) {
@@ -404,7 +430,7 @@ public final class ExploredMap {
     private static void addColumn(ChunkSnapshot.Builder builder, ClientLevel level, LevelChunk chunk,
                                   LevelChunkSection[] sections, BlockColors blockColors,
                                   BlockPos.MutableBlockPos pos, int i, int x, int z, int lx, int lz,
-                                  int bottom, int top) {
+                                  int bottom, int top, ColumnColours colours) {
         builder.beginColumn(i, bottom);
         for (int y = bottom; y <= top; y++) {
             BlockState s = readState(chunk, sections, lx, y, lz);
@@ -415,12 +441,81 @@ public final class ExploredMap {
             }
             builder.add(index);
         }
-        pos.set(x, top, z);
-        builder.columnTints(i,
-                BiomeColors.getAverageGrassColor(level, pos),
-                BiomeColors.getAverageFoliageColor(level, pos),
-                BiomeColors.getAverageWaterColor(level, pos));
-        builder.columnBiome(i, level.getBiome(pos).unwrapKey().map(k -> k.location().toString()).orElse(null));
+        builder.columnTints(i, colours.grass()[i], colours.foliage()[i], colours.water()[i]);
+        builder.columnBiome(i, colours.biome()[i]);
+    }
+
+    /** Grass, leaf and water colours and the biome id of each of a chunk's 256 columns. */
+    private record ColumnColours(int[] grass, int[] foliage, int[] water, String[] biome) {}
+
+    /**
+     * Works out the biome colours of all 256 columns of a chunk at once, blended across biome
+     * borders exactly the way the game does it (its "Biome Blend" video setting).
+     *
+     * The game's own way asks every column to look up all its neighbours' biomes, three times over
+     * (grass, leaves, water): with the default blend that's 25 x 3 lookups per column, and it was
+     * most of the time spent recording a chunk. Here each spot's biome is looked up only once,
+     * then shared by every column around it.
+     *
+     * sampleY = the height each column's biome is read at (its top block), or NONE for empty columns.
+     */
+    private static ColumnColours columnColours(ClientLevel level, int baseX, int baseZ, int[] sampleY) {
+        int r = Math.max(0, Minecraft.getInstance().options.biomeBlendRadius().get());
+        int n = 16 + 2 * r; // the chunk plus a border of r blocks all round
+        int fallbackY = level.getSeaLevel();
+        int[] grassAt = new int[n * n], foliageAt = new int[n * n], waterAt = new int[n * n];
+        String[] biome = new String[256];
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+        // 1. Each spot's own colours. Spots outside the chunk use the height of the nearest column inside it.
+        for (int gz = 0; gz < n; gz++) {
+            for (int gx = 0; gx < n; gx++) {
+                int lx = Math.max(0, Math.min(15, gx - r));
+                int lz = Math.max(0, Math.min(15, gz - r));
+                int y = sampleY[lz * 16 + lx];
+                if (y == MapData.NONE) y = fallbackY;
+                int x = baseX + gx - r, z = baseZ + gz - r;
+                pos.set(x, y, z);
+                Holder<Biome> holder = level.getBiome(pos);
+                Biome b = holder.value();
+                int k = gz * n + gx;
+                grassAt[k] = BiomeColors.GRASS_COLOR_RESOLVER.getColor(b, x, z);
+                foliageAt[k] = BiomeColors.FOLIAGE_COLOR_RESOLVER.getColor(b, x, z);
+                waterAt[k] = BiomeColors.WATER_COLOR_RESOLVER.getColor(b, x, z);
+                // Inside the chunk: also remember which biome this column is in.
+                if (gx - r == lx && gz - r == lz) {
+                    biome[lz * 16 + lx] = holder.unwrapKey().map(key -> key.location().toString()).orElse(null);
+                }
+            }
+        }
+
+        // 2. Each column's colour = the average of the spots within r blocks of it (like the game).
+        int[] grass = new int[256], foliage = new int[256], water = new int[256];
+        for (int lz = 0; lz < 16; lz++) {
+            for (int lx = 0; lx < 16; lx++) {
+                int i = lz * 16 + lx;
+                grass[i] = blend(grassAt, n, lx, lz, r);
+                foliage[i] = blend(foliageAt, n, lx, lz, r);
+                water[i] = blend(waterAt, n, lx, lz, r);
+            }
+        }
+        return new ColumnColours(grass, foliage, water, biome);
+    }
+
+    /** Average colour of the (2r+1) x (2r+1) spots around a column, the same way the game rounds it. */
+    private static int blend(int[] colours, int n, int lx, int lz, int r) {
+        int red = 0, green = 0, blue = 0;
+        for (int gz = lz; gz <= lz + 2 * r; gz++) {
+            int row = gz * n;
+            for (int gx = lx; gx <= lx + 2 * r; gx++) {
+                int c = colours[row + gx];
+                red += (c >> 16) & 0xFF;
+                green += (c >> 8) & 0xFF;
+                blue += c & 0xFF;
+            }
+        }
+        int count = (2 * r + 1) * (2 * r + 1);
+        return ((red / count) & 0xFF) << 16 | ((green / count) & 0xFF) << 8 | ((blue / count) & 0xFF);
     }
 
     private static int lowest(int a, int b) {
