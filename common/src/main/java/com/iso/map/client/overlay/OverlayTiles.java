@@ -207,8 +207,8 @@ public final class OverlayTiles {
 
     /**
      * Paints the areas onto the map. colours: areas that colour just the ground, like paint on a flat map
-     * (each coloured block's ground, not trees). cover: areas that colour everything, trees and cliffs too
-     * (like zones). Both get a thin outline along the area's border. Back to front, so whatever
+     * (draping over small steps only). cover: areas that colour the whole land, slopes and cliffs too
+     * (like zones). Both go under trees, and get a thin outline along the area's border. Back to front, so whatever
      * stands in front (a tree, a cliff, a wall) hides the paint behind it, over its top and down its sides.
      */
     private static NativeImage bake(MapData d, int[] colours, int[] cover, int x0, int z0, int rot, int s, int[] origin) {
@@ -241,8 +241,13 @@ public final class OverlayTiles {
                 int y = tops[lz * area + lx];
                 if (y == Integer.MIN_VALUE) continue;
                 int x = d.originX + lx, z = d.originZ + lz;
+                // Only this tile (and the ring of blocks round it). Columns further out belong to the next
+                // tiles, which are drawn over this one anyway; rubbing out colour here for them left
+                // see-through seams between tiles.
+                int bx = x - (x0 - RING), bz = z - (z0 - RING);
+                if (bx < 0 || bz < 0 || bx >= span || bz >= span) continue;
                 int i = IsoRenderer.rotI(x, z, rot), j = IsoRenderer.rotJ(x, z, rot);
-                // An area covering everything wins over one that colours just the ground.
+                // An area covering the land wins over one that colours just the ground.
                 int cc = cols.cover(i, j);
                 int c = cc != 0 ? cc : cols.paint(i, j);
                 int left = cols.top(i, j + 1), right = cols.top(i + 1, j);
@@ -490,10 +495,13 @@ public final class OverlayTiles {
             return (c >>> 24) == 0 ? 0 : c;
         }
 
-        /** The colour of an area covering everything (trees, cliffs...) at this column, or 0. */
+        /**
+         * The colour of an area covering the land (slopes and cliffs too) at this column, or 0. Not where a
+         * tree stands: trees stand on top of the colour, like on the ground.
+         */
         int cover(int i, int j) {
             int k = index(i, j);
-            if (k < 0 || tops[k] == Integer.MIN_VALUE) return 0;
+            if (k < 0 || tops[k] == Integer.MIN_VALUE || grounds[k] != tops[k]) return 0;
             int x = rot == 1 ? j : rot == 2 ? -i : rot == 3 ? -j : i;
             int z = rot == 1 ? -i : rot == 2 ? -j : rot == 3 ? i : j;
             int bx = x - (x0 - RING), bz = z - (z0 - RING);

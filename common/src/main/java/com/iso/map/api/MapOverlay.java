@@ -53,8 +53,8 @@ public interface MapOverlay {
     }
 
     /**
-     * On the world map, normally only the ground is coloured: trees and cliffs stand on top of the colour.
-     * True to colour everything in the area instead: tree tops, tree sides and cliff faces too.
+     * On the world map, normally only flat ground and small steps are coloured. True to colour the whole
+     * land in the area instead, slopes and cliff faces too. Trees always stand on top of the colour.
      * Optional: the default colours just the ground.
      */
     default boolean coversEverything() {

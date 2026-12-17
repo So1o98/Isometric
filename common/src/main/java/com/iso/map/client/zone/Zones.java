@@ -369,7 +369,7 @@ public final class Zones {
             return zones().isEmpty();
         }
 
-        /** Zones colour everything inside them on the world map: trees and cliffs too, not just the ground. */
+        /** Zones colour the whole land inside them on the world map: slopes and cliffs too, under the trees. */
         @Override
         public boolean coversEverything() {
             return true;
