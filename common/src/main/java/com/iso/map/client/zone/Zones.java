@@ -210,7 +210,7 @@ public final class Zones {
         if (mc.level == null || mc.player == null) return false;
         String dim = zone.dimension != null ? zone.dimension : currentDimension();
         ZoneData data = new ZoneData(zone.id, dim, zone.name, zone.colour,
-                mc.player.getUUID().toString(), mc.player.getGameProfile().getName(), zone.points);
+                mc.player.getUUID().toString(), mc.player.getGameProfile().getName(), zone.points, zone.heights);
         if (sizeOf(data) > MAX_SHARE_BYTES) {
             mc.player.displayClientMessage(Component.literal("That zone's outline is too detailed to share, "
                     + "so it was kept as your own private zone.").withStyle(ChatFormatting.GRAY), false);
@@ -226,7 +226,7 @@ public final class Zones {
     private static void sendDelete(Zone zone) {
         String dim = zone.dimension != null ? zone.dimension : "";
         ClientServices.CLIENT.sendToServer(new ZoneEditPayload(true,
-                new ZoneData(zone.id, dim, "", 0, "", "", new int[0])));
+                new ZoneData(zone.id, dim, "", 0, "", "", new int[0], new int[0])));
         SHARED.remove(zone.id);
         version++;
     }
@@ -269,6 +269,7 @@ public final class Zones {
         z.name = d.name();
         z.colour = d.colour() & 0xFFFFFF;
         z.points = d.points();
+        z.heights = d.heights() == null ? new int[0] : d.heights();
         z.owner = d.owner();
         z.ownerName = d.ownerName();
         z.dimension = d.dimension();
@@ -302,6 +303,7 @@ public final class Zones {
                 if (z.name == null) z.name = "Zone";
                 if (z.owner == null) z.owner = "";
                 if (z.ownerName == null) z.ownerName = "";
+                if (z.heights == null) z.heights = new int[0];
                 LOCAL.add(z);
             }
         } catch (Exception e) {
@@ -365,6 +367,12 @@ public final class Zones {
         @Override
         public boolean isEmpty() {
             return zones().isEmpty();
+        }
+
+        /** On the world map, zones are drawn as the shape you clicked (see IsoMapScreen); here: the minimap. */
+        @Override
+        public boolean onWorldMap() {
+            return false;
         }
 
         @Override

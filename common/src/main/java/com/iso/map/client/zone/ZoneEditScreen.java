@@ -37,12 +37,16 @@ public class ZoneEditScreen extends Screen {
         this.share = working.isShared();
     }
 
-    /** A new zone from a drawn outline (corner points x0, z0, x1, z1, ...), with a random colour. */
-    public static ZoneEditScreen create(Screen parent, int[] outline) {
+    /**
+     * A new zone from a drawn outline (corner points x0, z0, x1, z1, ...) and each corner's height,
+     * with a random colour.
+     */
+    public static ZoneEditScreen create(Screen parent, int[] outline, int[] heights) {
         Zone zone = new Zone();
         zone.name = "Zone";
         zone.colour = COLOURS[3 + (int) (Math.random() * (COLOURS.length - 3))]; // skip the greys
         zone.points = outline;
+        zone.heights = heights;
         return new ZoneEditScreen(parent, null, zone, "New zone");
     }
 

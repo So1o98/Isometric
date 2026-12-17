@@ -43,4 +43,12 @@ public interface MapOverlay {
     default boolean isEmpty() {
         return false;
     }
+
+    /**
+     * False to show this overlay on the minimap only, not on the world map (where it draws itself).
+     * Optional: the default shows it on both.
+     */
+    default boolean onWorldMap() {
+        return true;
+    }
 }

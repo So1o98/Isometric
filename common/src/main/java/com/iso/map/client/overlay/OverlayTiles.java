@@ -120,14 +120,14 @@ public final class OverlayTiles {
     public static void draw(GuiGraphics graphics, int tx, int tz, int rot, TileManager.View v,
                             float alpha, double offsetY) {
         Minecraft mc = Minecraft.getInstance();
-        if (!Overlays.any() || mc.level == null || CaveView.mapLayer() != CaveView.SURFACE) return; // not in cave view
+        if (!Overlays.any(true) || mc.level == null || CaveView.mapLayer() != CaveView.SURFACE) return; // not in cave view
         int s = v.pxPerBlock() >= SHARP_FROM_PX_PER_BLOCK ? 2 : 1;
         Entry e = ENTRIES.computeIfAbsent(new Key(tx, tz, rot, s), Entry::new);
         e.lastUsed = frame;
         int per = TILE / 16;
         ResourceKey<Level> dim = mc.level.dimension();
         // The ring of extra blocks can reach into the next chunk over, so include those chunks too.
-        int version = Overlays.version(dim, tx * per - 1, tz * per - 1, tx * per + per, tz * per + per);
+        int version = Overlays.version(true, dim, tx * per - 1, tz * per - 1, tx * per + per, tz * per + per);
         if (!e.baking && (e.dirty || !e.hasVersion || e.version != version)) start(e, dim, version);
         if (e.texture == null) return;
 
@@ -180,7 +180,7 @@ public final class OverlayTiles {
         e.dirty = false;
         // Ask the other mods for their colours here (on the render thread), draw in the background.
         int span = TILE + 2 * RING;
-        int[] colours = Overlays.colours(dim, x0 - RING, z0 - RING, span, span);
+        int[] colours = Overlays.colours(true, dim, x0 - RING, z0 - RING, span, span);
         if (colours == null) {
             release(e);
             e.version = version;

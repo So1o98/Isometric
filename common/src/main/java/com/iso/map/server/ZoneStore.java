@@ -54,6 +54,7 @@ public final class ZoneStore {
         String id, dimension, name, owner, ownerName;
         int colour;
         int[] points;
+        int[] heights;
     }
 
     private ZoneStore() {}
@@ -110,7 +111,7 @@ public final class ZoneStore {
         String owner = existing != null ? existing.owner() : player.getUUID().toString();
         String ownerName = existing != null ? existing.ownerName() : player.getGameProfile().getName();
         ZoneData zone = new ZoneData(in.id(), in.dimension(), name, in.colour() & 0xFFFFFF, owner, ownerName,
-                in.points().clone());
+                in.points().clone(), cleanHeights(in.heights(), in.points().length / 2));
         ZONES.put(zone.id(), zone);
         save();
         broadcast(new ZoneSyncPayload(false, shareAll(), List.of(zone), List.of()));
@@ -128,6 +129,14 @@ public final class ZoneStore {
             if (z.owner().equals(owner)) n++;
         }
         return n;
+    }
+
+    /** One sensible height per corner, or none at all (the map then works them out from the land). */
+    private static int[] cleanHeights(int[] heights, int corners) {
+        if (heights == null || heights.length != corners) return new int[0];
+        int[] out = new int[corners];
+        for (int k = 0; k < corners; k++) out[k] = Math.max(-2048, Math.min(4096, heights[k]));
+        return out;
     }
 
     private static boolean isUuid(String s) {
@@ -169,7 +178,8 @@ public final class ZoneStore {
                 if (e == null || !isUuid(e.id) || !ZoneShape.isValidOutline(e.points)) continue;
                 ZONES.put(e.id, new ZoneData(e.id, e.dimension == null ? "minecraft:overworld" : e.dimension,
                         e.name == null ? "Zone" : e.name, e.colour & 0xFFFFFF,
-                        e.owner == null ? "" : e.owner, e.ownerName == null ? "" : e.ownerName, e.points));
+                        e.owner == null ? "" : e.owner, e.ownerName == null ? "" : e.ownerName, e.points,
+                        cleanHeights(e.heights, e.points.length / 2)));
             }
         } catch (Exception e) {
             LOGGER.error("IsoMap: couldn't read shared zones from {}", file, e);
@@ -191,6 +201,7 @@ public final class ZoneStore {
                 e.owner = z.owner();
                 e.ownerName = z.ownerName();
                 e.points = z.points();
+                e.heights = z.heights();
                 data.zones.add(e);
             }
             Path tmp = file.resolveSibling("zones.json.tmp");

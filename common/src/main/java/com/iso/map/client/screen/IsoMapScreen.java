@@ -52,6 +52,7 @@ import net.minecraft.resources.ResourceLocation;
 import com.iso.map.client.render.MapExport;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
@@ -697,7 +698,7 @@ public class IsoMapScreen extends Screen {
         entries.add(new MapContextMenu.Entry("New waypoint here",
                 () -> this.minecraft.setScreen(WaypointEditScreen.create(this, x, y, z))));
         // A zone here: change or delete it (only your own).
-        Zone zone = Zones.at(x, z);
+        Zone zone = zoneAtScreen(mouseX, mouseY);
         if (zone != null && Zones.canEdit(zone)) {
             entries.add(new MapContextMenu.Entry("Edit zone \"" + zone.name + "\"",
                     () -> this.minecraft.setScreen(new ZoneEditScreen(this, zone))));
@@ -854,19 +855,131 @@ public class IsoMapScreen extends Screen {
 
     /** Joins the last corner back to the first, works out the zone, and opens the window to name it. */
     private void finishLasso() {
-        List<int[]> path = new ArrayList<>();
-        for (int[] p : lasso) path.add(new int[]{p[0], p[2]});
+        // The corners as clicked (with their heights), leaving out any clicked twice in a row.
+        List<int[]> corners = new ArrayList<>();
+        for (int[] p : lasso) {
+            if (!corners.isEmpty()) {
+                int[] last = corners.get(corners.size() - 1);
+                if (last[0] == p[0] && last[2] == p[2]) continue;
+            }
+            corners.add(p);
+        }
+        if (corners.size() > 1) {
+            int[] first = corners.get(0), last = corners.get(corners.size() - 1);
+            if (first[0] == last[0] && first[2] == last[2]) corners.remove(corners.size() - 1);
+        }
         stopZoneTool();
-        int[] outline = ZoneShape.simplify(path);
-        if (outline.length < 6) {
+        if (corners.size() < 3) {
             flash("A zone needs at least 3 corners.");
             return;
+        }
+        int[] outline = new int[corners.size() * 2];
+        int[] heights = new int[corners.size()];
+        for (int k = 0; k < corners.size(); k++) {
+            outline[2 * k] = corners.get(k)[0];
+            outline[2 * k + 1] = corners.get(k)[2];
+            heights[k] = corners.get(k)[1];
         }
         if (!ZoneShape.isValidOutline(outline)) {
             flash("Too big for a zone (at most " + ZoneShape.MAX_SIZE + " blocks across).");
             return;
         }
-        this.minecraft.setScreen(ZoneEditScreen.create(this, outline));
+        this.minecraft.setScreen(ZoneEditScreen.create(this, outline, heights));
+    }
+
+    /** A zone as it's drawn on screen this frame: its corners (GUI units). */
+    private record ZoneOnScreen(Zone zone, double[] xs, double[] ys) {}
+
+    /** The zones drawn this frame, for finding the one under the mouse. */
+    private final List<ZoneOnScreen> zonesOnScreen = new ArrayList<>();
+
+    /**
+     * Draws every zone as the shape you clicked: straight lines between its corners (each at the height
+     * it was clicked), filled with its colour, over everything (trees, cliffs...), like when drawing it.
+     */
+    private void drawZones(GuiGraphics graphics) {
+        zonesOnScreen.clear();
+        if (CaveView.mapLayer() != CaveView.SURFACE) return; // zones are on the surface view
+        int fallback = this.minecraft.player != null ? this.minecraft.player.getBlockY() - 1 : 64;
+        for (Zone zone : Zones.visible()) {
+            int n = zone.corners();
+            if (n < 3) continue;
+            double[] xs = new double[n], ys = new double[n];
+            double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, minY = Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+            for (int k = 0; k < n; k++) {
+                int x = zone.points[2 * k], z = zone.points[2 * k + 1];
+                double[] p = cornerOnScreen(new int[]{x, zone.heightOf(k, groundGuess(x, z, fallback)), z});
+                xs[k] = p[0];
+                ys[k] = p[1];
+                minX = Math.min(minX, p[0]);
+                maxX = Math.max(maxX, p[0]);
+                minY = Math.min(minY, p[1]);
+                maxY = Math.max(maxY, p[1]);
+            }
+            if (maxX < 0 || minX > this.width || maxY < mapTop || minY > mapBottom) continue; // off screen
+            zonesOnScreen.add(new ZoneOnScreen(zone, xs, ys));
+            int rgb = zone.colour & 0xFFFFFF;
+            int fill = (ZONE_FILL_ALPHA << 24) | rgb, edge = (ZONE_EDGE_ALPHA << 24) | rgb;
+            int yFrom = Math.max(mapTop, (int) Math.floor(minY)), yTo = Math.min(mapBottom, (int) Math.ceil(maxY));
+            graphics.drawManaged(() -> {
+                fillPolygon(graphics, xs, ys, yFrom, yTo, fill);
+                for (int k = 0; k < n; k++) {
+                    int m = (k + 1) % n;
+                    thickLine(graphics, new double[]{xs[k], ys[k]}, new double[]{xs[m], ys[m]}, edge);
+                }
+            });
+        }
+    }
+
+    /** How see-through a zone's fill and outline are (0 = invisible, 255 = solid). */
+    private static final int ZONE_FILL_ALPHA = 0x50, ZONE_EDGE_ALPHA = 0xE0;
+
+    /** For zones saved before corner heights were kept: the ground of that chunk, if it's been seen. */
+    private static int groundGuess(int x, int z, int fallback) {
+        int g = ExploredMap.chunkGround(x >> 4, z >> 4);
+        return g == MapData.NONE ? fallback : g;
+    }
+
+    /** Fills a shape (corners xs/ys, GUI units) row by row, between rows yFrom and yTo. */
+    private static void fillPolygon(GuiGraphics graphics, double[] xs, double[] ys, int yFrom, int yTo, int colour) {
+        int n = xs.length;
+        double[] cross = new double[n];
+        for (int y = yFrom; y < yTo; y++) {
+            double row = y + 0.5;
+            int count = 0;
+            for (int k = 0; k < n; k++) {
+                int m = (k + 1) % n;
+                double ay = ys[k], by = ys[m];
+                if ((ay <= row && by > row) || (by <= row && ay > row)) {
+                    cross[count++] = xs[k] + (row - ay) / (by - ay) * (xs[m] - xs[k]);
+                }
+            }
+            Arrays.sort(cross, 0, count);
+            for (int c = 0; c + 1 < count; c += 2) {
+                int xa = (int) Math.round(cross[c]), xb = (int) Math.round(cross[c + 1]);
+                if (xb > xa) graphics.fill(xa, y, xb, y + 1, colour);
+            }
+        }
+    }
+
+    /** The zone drawn on top under a point on screen, or null. */
+    private Zone zoneAtScreen(double mx, double my) {
+        for (int k = zonesOnScreen.size() - 1; k >= 0; k--) {
+            ZoneOnScreen z = zonesOnScreen.get(k);
+            if (insidePolygon(z.xs(), z.ys(), mx, my)) return z.zone();
+        }
+        return null;
+    }
+
+    /** True if a point is inside a shape (the usual "count the edges crossed" rule). */
+    private static boolean insidePolygon(double[] xs, double[] ys, double px, double py) {
+        boolean in = false;
+        for (int k = 0, m = xs.length - 1; k < xs.length; m = k++) {
+            if ((ys[k] > py) != (ys[m] > py) && px < (xs[m] - xs[k]) * (py - ys[k]) / (ys[m] - ys[k]) + xs[k]) {
+                in = !in;
+            }
+        }
+        return in;
     }
 
     /** The corners and edges placed so far, the next edge following the mouse, and a hint while the tool is on. */
@@ -1092,6 +1205,9 @@ public class IsoMapScreen extends Screen {
         graphics.flush();
         tilesNs += System.nanoTime() - t2;
 
+        // Zones: each drawn as the shape you clicked, over the map.
+        drawZones(graphics);
+
         // 3. Cloud puffs rolling over the edges of explored land (not in cave view).
         long t3 = System.nanoTime();
         if (sky != null && clouds) {
@@ -1156,9 +1272,13 @@ public class IsoMapScreen extends Screen {
         }
         // Text from other mods' areas (e.g. "Level 10-15") for the block under the mouse.
         Component overlayTip = null;
-        if (hovered != null && Overlays.any() && this.minecraft.level != null
+        if (hovered != null && Overlays.any(true) && this.minecraft.level != null
                 && CaveView.mapLayer() == CaveView.SURFACE) {
             overlayTip = Overlays.tooltip(this.minecraft.level.dimension(), hovered[0], hovered[2]);
+        }
+        if (overlayTip == null && menu == null && !zoneTool) {
+            Zone underMouse = zoneAtScreen(mouseX, mouseY);
+            if (underMouse != null) overlayTip = Component.literal(underMouse.name);
         }
         drawLasso(graphics, mouseX, mouseY);
         drawPlayer(graphics, partialTick);

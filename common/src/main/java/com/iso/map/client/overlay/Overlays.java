@@ -45,10 +45,15 @@ public final class Overlays {
         if (LIST.removeIf(o -> o.id().equals(id))) listVersion++;
     }
 
-    /** True if there's anything to draw. */
+    /** True if there's anything to draw on the minimap. */
     public static boolean any() {
+        return any(false);
+    }
+
+    /** True if there's anything to draw (worldMap: on the world map, which leaves out minimap-only overlays). */
+    public static boolean any(boolean worldMap) {
         for (MapOverlay o : LIST) {
-            if (active(o)) return true;
+            if (active(o, worldMap)) return true;
         }
         return false;
     }
@@ -57,8 +62,9 @@ public final class Overlays {
      * Whether to use this overlay right now: not broken, not empty, and (for other mods' overlays)
      * the "Map overlays from other mods" setting is on.
      */
-    private static boolean active(MapOverlay o) {
+    private static boolean active(MapOverlay o, boolean worldMap) {
         if (FAILED.contains(o.id())) return false;
+        if (worldMap && !o.onWorldMap()) return false;
         if (!BUILT_IN.contains(o.id()) && !IsoMapConfig.MOD_OVERLAYS.get()) return false;
         try {
             return !o.isEmpty();
@@ -77,9 +83,14 @@ public final class Overlays {
 
     /** A number that changes whenever any overlay changes anywhere in this range of chunks (inclusive). */
     public static int version(ResourceKey<Level> dim, int minCx, int minCz, int maxCx, int maxCz) {
+        return version(false, dim, minCx, minCz, maxCx, maxCz);
+    }
+
+    /** version(), for the world map (worldMap = true) or the minimap. */
+    public static int version(boolean worldMap, ResourceKey<Level> dim, int minCx, int minCz, int maxCx, int maxCz) {
         int h = 17 * 31 + listVersion;
         for (MapOverlay o : LIST) {
-            if (!active(o)) continue;
+            if (!active(o, worldMap)) continue;
             try {
                 for (int rz = minCz >> 5; rz <= maxCz >> 5; rz++) {
                     for (int rx = minCx >> 5; rx <= maxCx >> 5; rx++) {
@@ -98,10 +109,15 @@ public final class Overlays {
      * (later ones on top). Null if nothing in the area is coloured.
      */
     public static int[] colours(ResourceKey<Level> dim, int x0, int z0, int w, int h) {
+        return colours(false, dim, x0, z0, w, h);
+    }
+
+    /** colours(), for the world map (worldMap = true) or the minimap. */
+    public static int[] colours(boolean worldMap, ResourceKey<Level> dim, int x0, int z0, int w, int h) {
         int[] out = null;
         int cx0 = x0 >> 4, cz0 = z0 >> 4, cx1 = (x0 + w - 1) >> 4, cz1 = (z0 + h - 1) >> 4;
         for (MapOverlay o : LIST) {
-            if (!active(o)) continue;
+            if (!active(o, worldMap)) continue;
             try {
                 for (int cz = cz0; cz <= cz1; cz++) {
                     for (int cx = cx0; cx <= cx1; cx++) {
@@ -133,7 +149,7 @@ public final class Overlays {
     public static Component tooltip(ResourceKey<Level> dim, int x, int z) {
         Component found = null;
         for (MapOverlay o : LIST) {
-            if (!active(o)) continue;
+            if (!active(o, true)) continue;
             try {
                 Component c = o.tooltip(dim, x, z);
                 if (c != null) found = c;

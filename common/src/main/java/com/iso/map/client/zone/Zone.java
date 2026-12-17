@@ -14,6 +14,8 @@ public final class Zone {
     public int colour = 0x55FF55;
     /** The outline's corners as block positions: x0, z0, x1, z1, ... (see ZoneShape). */
     public int[] points = new int[0];
+    /** The height of each corner where it was clicked (one per corner), so it's drawn on the map as drawn. */
+    public int[] heights = new int[0];
     /** Who drew it (UUID as text) and their name. Empty for your own private zones. */
     public String owner = "";
     public String ownerName = "";
@@ -45,6 +47,16 @@ public final class Zone {
         shapeTried = false;
     }
 
+    /** How many corners it has. */
+    public int corners() {
+        return points.length / 2;
+    }
+
+    /** The height of corner k, or fallback if it wasn't saved (zones from before heights were kept). */
+    public int heightOf(int k, int fallback) {
+        return heights != null && heights.length == corners() ? heights[k] : fallback;
+    }
+
     public boolean contains(int x, int z) {
         ZoneShape s = shape();
         return s != null && s.contains(x, z);
@@ -65,6 +77,7 @@ public final class Zone {
             points = o.points;
             outlineChanged();
         }
+        heights = o.heights;
         owner = o.owner;
         ownerName = o.ownerName;
         shared = o.shared;

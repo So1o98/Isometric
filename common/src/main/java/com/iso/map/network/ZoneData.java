@@ -8,10 +8,11 @@ import net.minecraft.network.codec.StreamCodec;
 /**
  * A shared zone as it's sent between the game and the server.
  * points = the outline's corners as block positions: x0, z0, x1, z1, ... (see ZoneShape).
+ * heights = the height of each corner where it was clicked (one per corner), for drawing it on the map.
  * owner = the UUID of the player who drew it (as text), ownerName = their name when they drew it.
  */
 public record ZoneData(String id, String dimension, String name, int colour, String owner, String ownerName,
-                       int[] points) {
+                       int[] points, int[] heights) {
 
     /** Longest name allowed. */
     public static final int MAX_NAME = 32;
@@ -31,7 +32,13 @@ public record ZoneData(String id, String dimension, String name, int colour, Str
             }
             int[] deltas = new int[count];
             for (int k = 0; k < count; k++) deltas[k] = unzigzag(ByteBufCodecs.VAR_INT.decode(buf));
-            return new ZoneData(id, dimension, name, colour, owner, ownerName, fromDeltas(deltas));
+            int hc = ByteBufCodecs.VAR_INT.decode(buf);
+            if (hc < 0 || hc > ZoneShape.MAX_POINTS) {
+                throw new IllegalArgumentException("IsoMap: zone has too many heights (" + hc + ")");
+            }
+            int[] heights = new int[hc];
+            for (int k = 0; k < hc; k++) heights[k] = unzigzag(ByteBufCodecs.VAR_INT.decode(buf));
+            return new ZoneData(id, dimension, name, colour, owner, ownerName, fromDeltas(deltas), heights);
         }
 
         @Override
@@ -45,6 +52,9 @@ public record ZoneData(String id, String dimension, String name, int colour, Str
             int[] deltas = toDeltas(z.points());
             ByteBufCodecs.VAR_INT.encode(buf, deltas.length);
             for (int d : deltas) ByteBufCodecs.VAR_INT.encode(buf, zigzag(d));
+            int[] heights = z.heights() == null ? new int[0] : z.heights();
+            ByteBufCodecs.VAR_INT.encode(buf, heights.length);
+            for (int y : heights) ByteBufCodecs.VAR_INT.encode(buf, zigzag(y));
         }
     };
 
