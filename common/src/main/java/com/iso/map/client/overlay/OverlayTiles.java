@@ -236,6 +236,7 @@ public final class OverlayTiles {
         int n = area * area;
         long[] order = new long[n];
         int[] sx = new int[n], sy = new int[n], col = new int[n], drop = new int[n];
+        int[] gi = new int[n], gj = new int[n];
         int[] tops = new int[n];
         for (int lz = 0; lz < area; lz++) {
             for (int lx = 0; lx < area; lx++) {
@@ -262,6 +263,8 @@ public final class OverlayTiles {
                 // (Further down, those columns are in front and rub out or paint their own part.)
                 int lowest = Math.min(frontTop(d, tops, area, i + 1, j, rot), frontTop(d, tops, area, i, j + 1, rot));
                 drop[count] = lowest == Integer.MIN_VALUE ? 0 : Math.max(0, y - lowest);
+                gi[count] = i;
+                gj[count] = j;
                 order[count] = ((long) (i + j) << 21) + count; // back to front, then by position
                 count++;
             }
@@ -277,6 +280,10 @@ public final class OverlayTiles {
         for (int k = 0; k < count; k++) {
             int idx = (int) (order[k] & ((1L << 21) - 1));
             int c = (col[idx] >>> 24) == 0 ? 0 : col[idx];
+            // Which sides of this block's top are on the border of its area (a neighbour that's
+            // a different colour, or not coloured): bit 0 = toward i-1, 1 = i+1, 2 = j-1, 3 = j+1.
+            int border = c == 0 ? 0 : borderSides(colours, span, x0, z0, gi[idx], gj[idx], rot, c);
+            if (s == 1 && border != 0) c = (EDGE_ALPHA << 24) | (c & 0xFFFFFF); // too small for lines: the whole block
             if (s == 1) {
                 // Exactly the shape of a block's top on the colour map: 2 pixels, then 4 below.
                 int cx = sx[idx] - left, ry = sy[idx] - top;
@@ -303,6 +310,17 @@ public final class OverlayTiles {
                         fillRow(px, w, h, rowTop + r, (int) Math.round(cx - half), (int) Math.round(cx + half), c);
                     }
                 }
+                // A thin line along each side of its top that's on the area's border.
+                if (border != 0) {
+                    int line = (EDGE_ALPHA << 24) | (c & 0xFFFFFF);
+                    double top0 = rowTop, mid = rowTop + s, bot = rowTop + 2.0 * s;
+                    double lx = cx - 2.0 * s, rx = cx + 2.0 * s;
+                    int th = Math.max(1, s / 4);
+                    if ((border & 1) != 0) edgeLine(px, w, h, cx, top0, lx, mid, cx, mid, th, line); // top-left
+                    if ((border & 2) != 0) edgeLine(px, w, h, rx, mid, cx, bot, cx, mid, th, line);  // bottom-right
+                    if ((border & 4) != 0) edgeLine(px, w, h, cx, top0, rx, mid, cx, mid, th, line); // top-right
+                    if ((border & 8) != 0) edgeLine(px, w, h, lx, mid, cx, bot, cx, mid, th, line);  // bottom-left
+                }
             }
         }
         for (int p : px) {
@@ -325,6 +343,54 @@ public final class OverlayTiles {
         origin[0] = left;
         origin[1] = top;
         return img;
+    }
+
+    /** How strong the outline along an area's border is (0-255). */
+    private static final int EDGE_ALPHA = 0xE0;
+
+    /**
+     * Which sides of the block at rotated grid (i, j) are on its area's border: a neighbour with no colour
+     * or a different colour. Neighbours outside the colour grid count as the same (the next tile draws them).
+     */
+    private static int borderSides(int[] colours, int span, int x0, int z0, int i, int j, int rot, int c) {
+        int sides = 0;
+        if (differs(colours, span, x0, z0, i - 1, j, rot, c)) sides |= 1;
+        if (differs(colours, span, x0, z0, i + 1, j, rot, c)) sides |= 2;
+        if (differs(colours, span, x0, z0, i, j - 1, rot, c)) sides |= 4;
+        if (differs(colours, span, x0, z0, i, j + 1, rot, c)) sides |= 8;
+        return sides;
+    }
+
+    private static boolean differs(int[] colours, int span, int x0, int z0, int i, int j, int rot, int c) {
+        int x = rot == 1 ? j : rot == 2 ? -i : rot == 3 ? -j : i;
+        int z = rot == 1 ? -i : rot == 2 ? -j : rot == 3 ? i : j;
+        int bx = x - (x0 - RING), bz = z - (z0 - RING);
+        if (bx < 0 || bz < 0 || bx >= span || bz >= span) return false;
+        int o = colours[bz * span + bx];
+        return (o >>> 24) == 0 || (o & 0xFFFFFF) != (c & 0xFFFFFF);
+    }
+
+    /**
+     * A line th pixels thick from (ax, ay) to (bx, by), thickened toward (inX, inY) (the middle of the
+     * block's top), so it stays inside the block.
+     */
+    private static void edgeLine(int[] px, int w, int h, double ax, double ay, double bx, double by,
+                                 double inX, double inY, int th, int colour) {
+        int steps = (int) Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay))) + 1;
+        for (int t = 0; t <= steps; t++) {
+            double f = t / (double) steps;
+            double x = ax + (bx - ax) * f, y = ay + (by - ay) * f;
+            double dx = inX - x, dy = inY - y;
+            double len = Math.sqrt(dx * dx + dy * dy);
+            if (len > 0) {
+                dx /= len;
+                dy /= len;
+            }
+            for (int k = 0; k < th; k++) {
+                int qx = (int) Math.floor(x + dx * (k + 0.5)), qy = (int) Math.floor(y + dy * (k + 0.5));
+                if (qx >= 0 && qy >= 0 && qx < w && qy < h) px[qy * w + qx] = colour;
+            }
+        }
     }
 
     /** The top of the column at rotated grid (i, j), or MIN_VALUE if it isn't recorded or is outside the area. */

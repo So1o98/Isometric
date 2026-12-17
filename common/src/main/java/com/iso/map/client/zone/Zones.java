@@ -48,8 +48,8 @@ public final class Zones {
     private static final String FILE = "zones.json";
     /** The most a message to the server may hold (the game's own limit is a little under 32 KB). */
     private static final int MAX_SHARE_BYTES = 30000;
-    /** How see-through the colour is: inside the zone, and along its edge. */
-    private static final int ALPHA_INSIDE = 0x50, ALPHA_EDGE = 0xC0;
+    /** How see-through the zone's tint is (0 = invisible, 255 = solid). */
+    private static final int ALPHA_INSIDE = 0x50;
 
     private static final List<Zone> LOCAL = new ArrayList<>();
     /** Shared zones from the server, all dimensions, by id. */
@@ -384,13 +384,8 @@ public final class Zones {
                     for (int lx = 0; lx < 16; lx++) {
                         int x = chunkX * 16 + lx;
                         if (!s.contains(x, z)) continue;
-                        // On the edge if any of the 8 blocks around it is outside: diagonal edges then join up
-                        // into a solid line, instead of blocks only touching at their corners.
-                        boolean edge = !s.contains(x - 1, z) || !s.contains(x + 1, z)
-                                || !s.contains(x, z - 1) || !s.contains(x, z + 1)
-                                || !s.contains(x - 1, z - 1) || !s.contains(x + 1, z - 1)
-                                || !s.contains(x - 1, z + 1) || !s.contains(x + 1, z + 1);
-                        colours[lz * 16 + lx] = ((edge ? ALPHA_EDGE : ALPHA_INSIDE) << 24) | rgb;
+                        // An even tint: the map itself draws the thin outline along the zone's border.
+                        colours[lz * 16 + lx] = (ALPHA_INSIDE << 24) | rgb;
                     }
                 }
             }

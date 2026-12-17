@@ -82,6 +82,18 @@ public final class MiniOverlays {
         return e.texture != null ? e.id : null;
     }
 
+    /** True if a block's neighbour (inside this piece) has no colour or a different one. */
+    private static boolean onBorder(int[] c, int x, int z, int p) {
+        int rgb = p & 0xFFFFFF;
+        return differs(c, x - 1, z, rgb) || differs(c, x + 1, z, rgb) || differs(c, x, z - 1, rgb) || differs(c, x, z + 1, rgb);
+    }
+
+    private static boolean differs(int[] c, int x, int z, int rgb) {
+        if (x < 0 || z < 0 || x >= SIZE || z >= SIZE) return false;
+        int o = c[z * SIZE + x];
+        return (o >>> 24) == 0 || (o & 0xFFFFFF) != rgb;
+    }
+
     private static void build(Entry e, Minecraft mc, int tx, int tz, int explored) {
         int[] c = explored == 0 ? null : Overlays.colours(mc.level.dimension(), tx * SIZE, tz * SIZE, SIZE, SIZE);
         NativeImage img = null;
@@ -94,6 +106,8 @@ public final class MiniOverlays {
                     int p = c[z * SIZE + x];
                     if ((p >>> 24) == 0) continue;
                     if ((explored & (1 << ((z >> 4) * per + (x >> 4)))) == 0) continue;
+                    // The minimap is too small for thin lines: a block on its area's border is just stronger.
+                    if (onBorder(c, x, z, p)) p = (0xE0 << 24) | (p & 0xFFFFFF);
                     px[z * SIZE + x] = p;
                     any = true;
                 }
