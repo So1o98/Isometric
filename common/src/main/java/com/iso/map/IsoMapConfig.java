@@ -70,11 +70,6 @@ public final class IsoMapConfig {
             .translation("isomap.configuration.fancyLeaves")
             .define("fancyLeaves", true);
 
-    public static final ModConfigSpec.BooleanValue SHOW_BLOCKS_ABOVE_GROUND = BUILDER
-            .comment("Draw trees, buildings and other blocks above the ground. Turn off for a flatter, faster map.")
-            .translation("isomap.configuration.showBlocksAboveGround")
-            .define("showBlocksAboveGround", true);
-
     public static final ModConfigSpec.BooleanValue SLOPE_SHADING = BUILDER
             .comment("Shade slopes lighter or darker so hills are easier to read.")
             .translation("isomap.configuration.slopeShading")

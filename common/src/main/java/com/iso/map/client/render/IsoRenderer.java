@@ -753,7 +753,7 @@ public final class IsoRenderer {
 
     /**
      * True for natural ground (dirt, grass, sand, gravel, stone, ores, terracotta, Nether/End stone...).
-     * Used by the "show blocks above ground" setting: when it's off, only these and liquids are drawn.
+     * Used when blocks above the ground are left out (only these and liquids are drawn then).
      */
     private static boolean isTerrain(BlockState s) {
         return s.is(BlockTags.MINEABLE_WITH_SHOVEL)

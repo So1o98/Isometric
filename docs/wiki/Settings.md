@@ -24,7 +24,6 @@ How the map looks.
 | **Max texture resolution** | 64x | The sharpest the textures can get. *Auto* matches your resource pack. Lower it if the map uses too much memory. It never goes sharper than your resource pack. Your performance preset sets this too. |
 | **Show small blocks** | On | Flowers, grass, torches, rails and other small things. Only applies when textures are on. |
 | **Fancy leaves (on map)** | On | See-through leaves like Fancy graphics. Off gives solid leaves, which is a little faster. |
-| **Show trees and buildings** | On | Draws everything above the ground. Turn it off for a flat, terrain-only map that draws faster. |
 | **Slope shading** | On | Shades hillsides lighter or darker so you can read the shape of the land. |
 | **Edge clouds** | On | Clouds over the places you haven't explored, and around the edges of the map. |
 | **Day/night tint** | Subtle | How much the map darkens at night. *Subtle* keeps it easy to read, *Full* matches the game, *Off* is always daytime. |

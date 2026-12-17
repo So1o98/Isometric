@@ -17,8 +17,6 @@
   "isomap.configuration.showSmallBlocks.tooltip": "Draw flowers, grass, torches and other small blocks when textures are on.",
   "isomap.configuration.fancyLeaves": "Fancy leaves (on map)",
   "isomap.configuration.fancyLeaves.tooltip": "See-through leaves like Fancy graphics. Off = solid leaves like Fast graphics.",
-  "isomap.configuration.showBlocksAboveGround": "Show trees and buildings",
-  "isomap.configuration.showBlocksAboveGround.tooltip": "Draw trees, buildings and other blocks above the ground. Turn off for a flatter, faster map.",
   "isomap.configuration.slopeShading": "Slope shading",
   "isomap.configuration.slopeShading.tooltip": "Shade slopes lighter or darker so hills are easier to read.",
   "isomap.configuration.clouds": "Edge clouds",

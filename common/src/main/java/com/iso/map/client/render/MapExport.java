@@ -72,7 +72,7 @@ public final class MapExport {
             this.width = width;
             this.height = height;
             this.canvas = canvas;
-            this.shell = IsoMapConfig.SHOW_BLOCKS_ABOVE_GROUND.get();
+            this.shell = true; // trees, buildings and everything above the ground are always drawn
             this.shading = IsoMapConfig.SLOPE_SHADING.get();
             this.small = IsoMapConfig.SHOW_SMALL_BLOCKS.get();
             this.fancy = IsoMapConfig.FANCY_LEAVES.get();

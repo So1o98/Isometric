@@ -267,7 +267,7 @@ public final class TileManager {
         OverlayTiles.beginFrame();
         buildLimit = maxBuilds;
 
-        boolean shell = IsoMapConfig.SHOW_BLOCKS_ABOVE_GROUND.get();
+        boolean shell = true; // trees, buildings and everything above the ground are always drawn
         boolean shading = IsoMapConfig.SLOPE_SHADING.get();
         boolean small = IsoMapConfig.SHOW_SMALL_BLOCKS.get();
         boolean fancy = IsoMapConfig.FANCY_LEAVES.get();
