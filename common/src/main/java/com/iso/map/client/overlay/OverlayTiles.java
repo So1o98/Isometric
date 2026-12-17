@@ -180,8 +180,10 @@ public final class OverlayTiles {
         e.dirty = false;
         // Ask the other mods for their colours here (on the render thread), draw in the background.
         int span = TILE + 2 * RING;
-        int[] colours = Overlays.colours(true, dim, x0 - RING, z0 - RING, span, span);
-        if (colours == null) {
+        // Two kinds: areas that colour just the ground (like claims), and ones that colour everything (zones).
+        int[] groundColours = Overlays.colours(true, false, dim, x0 - RING, z0 - RING, span, span);
+        int[] coverColours = Overlays.colours(true, true, dim, x0 - RING, z0 - RING, span, span);
+        if (groundColours == null && coverColours == null) {
             release(e);
             e.version = version;
             e.hasVersion = true;
@@ -194,7 +196,8 @@ public final class OverlayTiles {
             NativeImage img = null;
             int[] origin = new int[2];
             try {
-                img = bake(d, colours, x0, z0, rot, s, origin);
+                img = bake(d, groundColours != null ? groundColours : new int[span * span],
+                        coverColours != null ? coverColours : new int[span * span], x0, z0, rot, s, origin);
             } catch (Throwable t) {
                 LOGGER.error("IsoMap: failed to draw map overlay for tile {} {}", x0 / TILE, z0 / TILE, t);
             }
@@ -203,11 +206,12 @@ public final class OverlayTiles {
     }
 
     /**
-     * Paints the areas onto the ground, like paint on a flat map: each coloured block's ground (not trees)
-     * gets a flat coloured top, with a thin outline along the area's border. Back to front, so whatever
+     * Paints the areas onto the map. colours: areas that colour just the ground, like paint on a flat map
+     * (each coloured block's ground, not trees). cover: areas that colour everything, trees and cliffs too
+     * (like zones). Both get a thin outline along the area's border. Back to front, so whatever
      * stands in front (a tree, a cliff, a wall) hides the paint behind it, over its top and down its sides.
      */
-    private static NativeImage bake(MapData d, int[] colours, int x0, int z0, int rot, int s, int[] origin) {
+    private static NativeImage bake(MapData d, int[] colours, int[] cover, int x0, int z0, int rot, int s, int[] origin) {
         int span = TILE + 2 * RING;
 
         // 1. For every recorded column around here: the top you see from above, and the ground under any
@@ -222,13 +226,14 @@ public final class OverlayTiles {
                 grounds[lz * area + lx] = known ? groundOf(d, lx, lz) : Integer.MIN_VALUE;
             }
         }
-        Columns cols = new Columns(d, tops, grounds, colours, span, x0, z0, rot);
+        Columns cols = new Columns(d, tops, grounds, colours, cover, span, x0, z0, rot);
 
         // 2. Each column: where it is on screen, whether its ground shows painted (coloured, and nothing
         //    like a tree on top of it), how far its two front sides show, and which sides are on a border.
         long[] order = new long[n];
         int[] gi = new int[n], gj = new int[n], col = new int[n], dropL = new int[n], dropR = new int[n];
         int[] border = new int[n];
+        boolean[] covers = new boolean[n]; // coloured as an area that covers everything (trees, cliffs...)
         int count = 0;
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
         for (int lz = 0; lz < area; lz++) {
@@ -237,21 +242,26 @@ public final class OverlayTiles {
                 if (y == Integer.MIN_VALUE) continue;
                 int x = d.originX + lx, z = d.originZ + lz;
                 int i = IsoRenderer.rotI(x, z, rot), j = IsoRenderer.rotJ(x, z, rot);
-                int c = cols.paint(i, j);
+                // An area covering everything wins over one that colours just the ground.
+                int cc = cols.cover(i, j);
+                int c = cc != 0 ? cc : cols.paint(i, j);
                 int left = cols.top(i, j + 1), right = cols.top(i + 1, j);
+                covers[count] = cc != 0;
                 gi[count] = i;
                 gj[count] = j;
                 col[count] = c;
                 dropL[count] = left == Integer.MIN_VALUE ? 0 : Math.max(0, y - left);
                 dropR[count] = right == Integer.MIN_VALUE ? 0 : Math.max(0, y - right);
-                border[count] = c == 0 ? 0 : borderSides(colours, span, x0, z0, i, j, rot, c);
+                border[count] = c == 0 ? 0 : borderSides(cc != 0 ? cover : colours, span, x0, z0, i, j, rot, c);
                 order[count] = ((long) (i + j) << 21) + count; // back to front, then by position
                 if (c != 0) { // the picture covers every painted top, and the outline's steps down from it
                     int px = (i - j) * 2, py = i + j - 2 * y;
                     minX = Math.min(minX, px);
                     maxX = Math.max(maxX, px);
                     minY = Math.min(minY, py);
-                    maxY = Math.max(maxY, py + 2 * Math.max(0, y - cols.lowestPaintedAround(i, j)));
+                    int lowest = Math.min(y - Math.max(dropL[count], dropR[count]),
+                            cc != 0 ? cols.lowestCoverAround(i, j) : cols.lowestPaintedAround(i, j));
+                    maxY = Math.max(maxY, py + 2 * Math.max(0, y - lowest));
                 }
                 count++;
             }
@@ -284,8 +294,10 @@ public final class OverlayTiles {
             // A front side is painted only where the paint drapes over a small step down to more painted
             // ground (so gentle, bumpy land looks evenly painted). Cliffs, sides facing out of the area,
             // and anything over unpainted ground stay clear, and rub out what's behind them.
-            int sideL = c != 0 && (b & 8) == 0 && dropL[idx] <= DRAPE && cols.paint(i, j + 1) != 0 ? c : 0;
-            int sideR = c != 0 && (b & 2) == 0 && dropR[idx] <= DRAPE && cols.paint(i + 1, j) != 0 ? c : 0;
+            // An area covering everything colours every side that doesn't face out of it, cliffs and all.
+            boolean cov = covers[idx];
+            int sideL = c != 0 && (b & 8) == 0 && (cov || dropL[idx] <= DRAPE && cols.paint(i, j + 1) != 0) ? c : 0;
+            int sideR = c != 0 && (b & 2) == 0 && (cov || dropR[idx] <= DRAPE && cols.paint(i + 1, j) != 0) ? c : 0;
 
             // Its top (painted, or rubbing out what's behind), then its two front sides.
             paintTop(px, w, h, cx, t0, s, 0, c);
@@ -308,9 +320,11 @@ public final class OverlayTiles {
             if ((b & 8) != 0) edgeLine(px, w, h, lx, mid, cx, bot, cx, mid, th, line); // toward j+1: lower-left
             // ...and where the ground steps down a little along the border, a line down the step to the lower
             // ground, so the outline stays unbroken (not down cliffs). At the top's left, right and front corners.
-            if ((b & (1 | 8)) != 0) stepDown(px, w, h, lx, mid, y, cols.lowestPaintedAt(i, j + 1), s, th, 1, line);
-            if ((b & (4 | 2)) != 0) stepDown(px, w, h, rx - 1, mid, y, cols.lowestPaintedAt(i + 1, j), s, th, -1, line);
-            if ((b & (2 | 8)) != 0) stepDown(px, w, h, cx, bot, y, cols.lowestPaintedAt(i + 1, j + 1), s, th, -1, line);
+            // (An area covering everything: down any height, cliffs too, since it colours them.)
+            int maxStep = cov ? Integer.MAX_VALUE : DRAPE;
+            if ((b & (1 | 8)) != 0) stepDown(px, w, h, lx, mid, y, cols.lowestAt(i, j + 1, cov), s, th, 1, line, maxStep);
+            if ((b & (4 | 2)) != 0) stepDown(px, w, h, rx - 1, mid, y, cols.lowestAt(i + 1, j, cov), s, th, -1, line, maxStep);
+            if ((b & (2 | 8)) != 0) stepDown(px, w, h, cx, bot, y, cols.lowestAt(i + 1, j + 1, cov), s, th, -1, line, maxStep);
         }
 
         boolean anyLeft = false;
@@ -422,9 +436,9 @@ public final class OverlayTiles {
      * height lower (nothing if lower isn't below y). side = which way (+1 right, -1 left) it's thickened.
      */
     private static void stepDown(int[] px, int w, int h, double x, double y0, int y, int lower, int s, int th,
-                                 int side, int colour) {
+                                 int side, int colour, int maxStep) {
         if (lower == Integer.MIN_VALUE || lower >= y) return;
-        if (y - lower > DRAPE) return; // a cliff: the paint (and its outline) doesn't go down it
+        if (y - lower > maxStep) return; // a cliff the paint (and its outline) doesn't go down
         int from = (int) Math.round(y0), to = (int) Math.round(y0 + 2.0 * s * (y - lower));
         for (int k = 0; k < th; k++) fillColumn(px, w, h, (int) Math.round(x) + k * side, from, to + 1, colour);
     }
@@ -435,14 +449,15 @@ public final class OverlayTiles {
      */
     private static final class Columns {
         private final MapData d;
-        private final int[] tops, grounds, colours;
+        private final int[] tops, grounds, colours, cover;
         private final int span, x0, z0, rot;
 
-        Columns(MapData d, int[] tops, int[] grounds, int[] colours, int span, int x0, int z0, int rot) {
+        Columns(MapData d, int[] tops, int[] grounds, int[] colours, int[] cover, int span, int x0, int z0, int rot) {
             this.d = d;
             this.tops = tops;
             this.grounds = grounds;
             this.colours = colours;
+            this.cover = cover;
             this.span = span;
             this.x0 = x0;
             this.z0 = z0;
@@ -473,6 +488,42 @@ public final class OverlayTiles {
             if (bx < 0 || bz < 0 || bx >= span || bz >= span) return 0;
             int c = colours[bz * span + bx];
             return (c >>> 24) == 0 ? 0 : c;
+        }
+
+        /** The colour of an area covering everything (trees, cliffs...) at this column, or 0. */
+        int cover(int i, int j) {
+            int k = index(i, j);
+            if (k < 0 || tops[k] == Integer.MIN_VALUE) return 0;
+            int x = rot == 1 ? j : rot == 2 ? -i : rot == 3 ? -j : i;
+            int z = rot == 1 ? -i : rot == 2 ? -j : rot == 3 ? i : j;
+            int bx = x - (x0 - RING), bz = z - (z0 - RING);
+            if (bx < 0 || bz < 0 || bx >= span || bz >= span) return 0;
+            int c = cover[bz * span + bx];
+            return (c >>> 24) == 0 ? 0 : c;
+        }
+
+        /** lowestPaintedAt, or for an area covering everything (cover = true), the lowest covered top. */
+        int lowestAt(int ci, int cj, boolean cover) {
+            if (!cover) return lowestPaintedAt(ci, cj);
+            int low = Integer.MAX_VALUE;
+            for (int di = -1; di <= 0; di++) {
+                for (int dj = -1; dj <= 0; dj++) {
+                    if (cover(ci + di, cj + dj) != 0) low = Math.min(low, top(ci + di, cj + dj));
+                }
+            }
+            return low == Integer.MAX_VALUE ? Integer.MIN_VALUE : low;
+        }
+
+        /** The lowest covered top at any of a block's corners (for sizing the picture). */
+        int lowestCoverAround(int i, int j) {
+            int low = top(i, j);
+            for (int ci = i; ci <= i + 1; ci++) {
+                for (int cj = j; cj <= j + 1; cj++) {
+                    int l = lowestAt(ci, cj, true);
+                    if (l != Integer.MIN_VALUE) low = Math.min(low, l);
+                }
+            }
+            return low;
         }
 
         /**

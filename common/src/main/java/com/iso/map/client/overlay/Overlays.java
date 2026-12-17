@@ -114,10 +114,19 @@ public final class Overlays {
 
     /** colours(), for the world map (worldMap = true) or the minimap. */
     public static int[] colours(boolean worldMap, ResourceKey<Level> dim, int x0, int z0, int w, int h) {
+        return colours(worldMap, null, dim, x0, z0, w, h);
+    }
+
+    /**
+     * colours(), only from overlays that colour everything (covering = true), or only those that colour
+     * just the ground (false). null = all of them.
+     */
+    public static int[] colours(boolean worldMap, Boolean covering, ResourceKey<Level> dim, int x0, int z0, int w, int h) {
         int[] out = null;
         int cx0 = x0 >> 4, cz0 = z0 >> 4, cx1 = (x0 + w - 1) >> 4, cz1 = (z0 + h - 1) >> 4;
         for (MapOverlay o : LIST) {
             if (!active(o, worldMap)) continue;
+            if (covering != null && o.coversEverything() != covering) continue;
             try {
                 for (int cz = cz0; cz <= cz1; cz++) {
                     for (int cx = cx0; cx <= cx1; cx++) {

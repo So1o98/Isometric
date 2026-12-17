@@ -369,10 +369,10 @@ public final class Zones {
             return zones().isEmpty();
         }
 
-        /** On the world map, zones are drawn as the shape you clicked (see IsoMapScreen); here: the minimap. */
+        /** Zones colour everything inside them on the world map: trees and cliffs too, not just the ground. */
         @Override
-        public boolean onWorldMap() {
-            return false;
+        public boolean coversEverything() {
+            return true;
         }
 
         @Override
