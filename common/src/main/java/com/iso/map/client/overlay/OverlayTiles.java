@@ -13,6 +13,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
@@ -202,31 +203,32 @@ public final class OverlayTiles {
     }
 
     /**
-     * Paints each coloured block's top (a flat diamond), back to front, so nearer ones cover further ones.
-     *
-     * Blocks that aren't coloured still take part: anything standing in front (a tree, a cliff, a wall)
-     * rubs out the colour behind it, over its top and down its sides. Without that, the colour of ground
-     * hidden behind a tree would be painted across the tree.
+     * Paints the areas onto the ground, like paint on a flat map: each coloured block's ground (not trees)
+     * gets a flat coloured top, with a thin outline along the area's border. Back to front, so whatever
+     * stands in front (a tree, a cliff, a wall) hides the paint behind it, over its top and down its sides.
      */
     private static NativeImage bake(MapData d, int[] colours, int x0, int z0, int rot, int s, int[] origin) {
         int span = TILE + 2 * RING;
 
-        // 1. The height of every recorded column around here (MIN_VALUE where nothing's recorded).
+        // 1. For every recorded column around here: the top you see from above, and the ground under any
+        //    tree (MIN_VALUE where nothing's recorded).
         int area = d.size;
         int n = area * area;
-        int[] tops = new int[n];
+        int[] tops = new int[n], grounds = new int[n];
         for (int lz = 0; lz < area; lz++) {
             for (int lx = 0; lx < area; lx++) {
-                tops[lz * area + lx] = d.isKnown(lx, lz) ? topOf(d, lx, lz) : Integer.MIN_VALUE;
+                boolean known = d.isKnown(lx, lz);
+                tops[lz * area + lx] = known ? topOf(d, lx, lz) : Integer.MIN_VALUE;
+                grounds[lz * area + lx] = known ? groundOf(d, lx, lz) : Integer.MIN_VALUE;
             }
         }
+        Columns cols = new Columns(d, tops, grounds, colours, span, x0, z0, rot);
 
-        // 2. Each column: where it is on screen, its colour, how far each of its two front sides shows
-        //    (down to the top of the column in front of that side), and which sides are on a border.
+        // 2. Each column: where it is on screen, whether its ground shows painted (coloured, and nothing
+        //    like a tree on top of it), how far its two front sides show, and which sides are on a border.
         long[] order = new long[n];
-        int[] sx = new int[n], sy = new int[n], col = new int[n], dropL = new int[n], dropR = new int[n];
+        int[] gi = new int[n], gj = new int[n], col = new int[n], dropL = new int[n], dropR = new int[n];
         int[] border = new int[n];
-        boolean[] own = new boolean[n]; // inside this tile's colour grid (outside it, the next tile decides)
         int count = 0;
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
         for (int lz = 0; lz < area; lz++) {
@@ -235,106 +237,83 @@ public final class OverlayTiles {
                 if (y == Integer.MIN_VALUE) continue;
                 int x = d.originX + lx, z = d.originZ + lz;
                 int i = IsoRenderer.rotI(x, z, rot), j = IsoRenderer.rotJ(x, z, rot);
-                int bx = x - (x0 - RING), bz = z - (z0 - RING);
-                boolean inSpan = bx >= 0 && bz >= 0 && bx < span && bz < span;
-                int c = inSpan ? colours[bz * span + bx] : 0;
-                if ((c >>> 24) == 0) c = 0;
-                int left = frontTop(tops, area, d, i, j + 1, rot), right = frontTop(tops, area, d, i + 1, j, rot);
-                sx[count] = (i - j) * 2;
-                sy[count] = i + j - 2 * y;
+                int c = cols.paint(i, j);
+                int left = cols.top(i, j + 1), right = cols.top(i + 1, j);
+                gi[count] = i;
+                gj[count] = j;
                 col[count] = c;
                 dropL[count] = left == Integer.MIN_VALUE ? 0 : Math.max(0, y - left);
                 dropR[count] = right == Integer.MIN_VALUE ? 0 : Math.max(0, y - right);
                 border[count] = c == 0 ? 0 : borderSides(colours, span, x0, z0, i, j, rot, c);
-                own[count] = inSpan;
                 order[count] = ((long) (i + j) << 21) + count; // back to front, then by position
-                if (c != 0) { // the picture covers every coloured top and the sides below it
-                    minX = Math.min(minX, sx[count]);
-                    maxX = Math.max(maxX, sx[count]);
-                    minY = Math.min(minY, sy[count]);
-                    maxY = Math.max(maxY, sy[count] + 2 * Math.max(dropL[count], dropR[count]));
+                if (c != 0) { // the picture covers every painted top, and the outline's steps down from it
+                    int px = (i - j) * 2, py = i + j - 2 * y;
+                    minX = Math.min(minX, px);
+                    maxX = Math.max(maxX, px);
+                    minY = Math.min(minY, py);
+                    maxY = Math.max(maxY, py + 2 * Math.max(0, y - cols.lowestPaintedAround(i, j)));
                 }
                 count++;
             }
         }
-        if (minX == Integer.MAX_VALUE) return null; // nothing coloured here
+        if (minX == Integer.MAX_VALUE) return null; // nothing painted here
         Arrays.sort(order, 0, count);
 
-        // 3. Paint back to front. A coloured column gets its colour on its top and on the sides you can see
-        //    (but not on a side facing out of its area: that's a wall outside the border). Everything else
-        //    rubs out whatever is behind it, so trees and cliffs hide the colour of the ground behind them.
-        //    One extra see-through pixel all round, so the edges can be softened without dark lines.
+        // 3. Paint back to front.
+        // One extra see-through pixel all round, so the edges can be softened without dark lines.
         int left = minX * s - 2 * s - 1, top = minY * s - 1;
         int w = (maxX - minX) * s + 4 * s + 2, h = (maxY - minY) * s + 2 * s + 2;
         int[] px = new int[w * h];
-        // What painted each pixel last: nothing yet, something outside the area (or in front of it),
-        // a column outside this tile's colour grid (the next tile decides), or the area's colour.
-        byte[] st = new byte[w * h];
-        boolean anyLeft = false;
+        int th = Math.max(1, Math.round(s / 8f)); // outline thickness in pixels
         for (int k = 0; k < count; k++) {
             int idx = (int) (order[k] & ((1L << 21) - 1));
+            int i = gi[idx], j = gj[idx];
+            int y = cols.top(i, j);
             int c = col[idx];
-            // Too small for lines (zoomed right out): a block on the border is just drawn stronger.
-            if (s == 1 && border[idx] != 0) c = (EDGE_ALPHA << 24) | (c & 0xFFFFFF);
-            byte none = own[idx] ? OUTSIDE : OTHER_TILE;
+            int b = border[idx];
+            // Too small for lines (zoomed right out): a block on the border is just painted stronger.
+            if (s == 1 && b != 0) c = (EDGE_ALPHA << 24) | (c & 0xFFFFFF);
 
-            double cx = sx[idx] * s - left;     // the middle of the block, left to right
-            double t0 = sy[idx] * s - top;      // its top corner
+            double cx = (i - j) * 2 * s - left;     // the middle of the block, left to right
+            double t0 = (i + j - 2 * y) * s - top;  // its top corner
             double mid = t0 + s, bot = t0 + 2.0 * s;
             double lx = cx - 2.0 * s, rx = cx + 2.0 * s;
             int hl = 2 * s * dropL[idx], hr = 2 * s * dropR[idx]; // side heights in pixels
-            // A side facing out of the area is a wall outside its border: not coloured.
-            int sideL = (c != 0 && (border[idx] & 8) == 0) ? c : 0;
-            int sideR = (c != 0 && (border[idx] & 2) == 0) ? c : 0;
-            // Entirely off the picture: nothing to do.
-            if (rx < 0 || lx >= w || t0 >= h || bot + Math.max(hl, hr) < 0) continue;
+            if (rx < 0 || lx >= w || t0 >= h || bot + Math.max(hl, hr) < 0) continue; // off the picture
 
-            // Its top: a diamond.
-            paintTop(px, st, w, h, cx, t0, s, 0, c, c != 0 ? COLOURED : none);
-            // Its two front sides: slanted strips under the top's lower edges, one column of pixels at a time.
+            // A front side is painted only where the paint drapes over a small step down to more painted
+            // ground (so gentle, bumpy land looks evenly painted). Cliffs, sides facing out of the area,
+            // and anything over unpainted ground stay clear, and rub out what's behind them.
+            int sideL = c != 0 && (b & 8) == 0 && dropL[idx] <= DRAPE && cols.paint(i, j + 1) != 0 ? c : 0;
+            int sideR = c != 0 && (b & 2) == 0 && dropR[idx] <= DRAPE && cols.paint(i + 1, j) != 0 ? c : 0;
+
+            // Its top (painted, or rubbing out what's behind), then its two front sides.
+            paintTop(px, w, h, cx, t0, s, 0, c);
             for (int x = (int) Math.round(lx); x < (int) Math.round(cx); x++) {
                 int e = (int) Math.round(mid + (x + 0.5 - lx) / 2.0);  // the top's lower-left edge at this x
-                fillColumn(px, st, w, h, x, e, e + hl, sideL, sideL != 0 ? COLOURED : none);
+                fillColumn(px, w, h, x, e, e + hl, sideL);
             }
             for (int x = (int) Math.round(cx); x < (int) Math.round(rx); x++) {
                 int e = (int) Math.round(bot - (x + 0.5 - cx) / 2.0);  // the top's lower-right edge at this x
-                fillColumn(px, st, w, h, x, e, e + hr, sideR, sideR != 0 ? COLOURED : none);
+                fillColumn(px, w, h, x, e, e + hr, sideR);
             }
-            // The top's lower half again, over the strips' rounding along its lower edges.
-            paintTop(px, st, w, h, cx, t0, s, s, c, c != 0 ? COLOURED : none);
+            paintTop(px, w, h, cx, t0, s, s, c); // its lower half again, over the sides' rounding
+
+            // The outline along the border, on this top's edges...
+            if (b == 0 || s == 1) continue;
+            int line = (EDGE_ALPHA << 24) | (c & 0xFFFFFF);
+            if ((b & 1) != 0) edgeLine(px, w, h, cx, t0, lx, mid, cx, mid, th, line);  // toward i-1: upper-left
+            if ((b & 4) != 0) edgeLine(px, w, h, cx, t0, rx, mid, cx, mid, th, line);  // toward j-1: upper-right
+            if ((b & 2) != 0) edgeLine(px, w, h, rx, mid, cx, bot, cx, mid, th, line); // toward i+1: lower-right
+            if ((b & 8) != 0) edgeLine(px, w, h, lx, mid, cx, bot, cx, mid, th, line); // toward j+1: lower-left
+            // ...and where the ground steps down a little along the border, a line down the step to the lower
+            // ground, so the outline stays unbroken (not down cliffs). At the top's left, right and front corners.
+            if ((b & (1 | 8)) != 0) stepDown(px, w, h, lx, mid, y, cols.lowestPaintedAt(i, j + 1), s, th, 1, line);
+            if ((b & (4 | 2)) != 0) stepDown(px, w, h, rx - 1, mid, y, cols.lowestPaintedAt(i + 1, j), s, th, -1, line);
+            if ((b & (2 | 8)) != 0) stepDown(px, w, h, cx, bot, y, cols.lowestPaintedAt(i + 1, j + 1), s, th, -1, line);
         }
 
-        // 4. The outline: a thin line just inside the coloured area wherever it meets something that isn't
-        //    the same colour, exactly as it shows on screen (round hills, steps, trees in front...).
-        if (s > 1) {
-            int th = Math.max(1, Math.round(s / 8f)); // thickness in pixels
-            int[] out = px.clone();
-            for (int y = 0; y < h; y++) {
-                for (int x = 0; x < w; x++) {
-                    int k = y * w + x;
-                    if (st[k] != COLOURED) continue;
-                    int rgb = px[k] & 0xFFFFFF;
-                    boolean edge = false;
-                    for (int dy = -th; dy <= th && !edge; dy++) {
-                        int yy = y + dy;
-                        if (yy < 0 || yy >= h) continue;
-                        int reach = th - Math.abs(dy);
-                        for (int dx = -reach; dx <= reach; dx++) {
-                            int xx = x + dx;
-                            if (xx < 0 || xx >= w) continue;
-                            int q = yy * w + xx;
-                            byte o = st[q];
-                            if (o == NOTHING || o == OUTSIDE || (o == COLOURED && (px[q] & 0xFFFFFF) != rgb)) {
-                                edge = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (edge) out[k] = (EDGE_ALPHA << 24) | rgb;
-                }
-            }
-            px = out;
-        }
+        boolean anyLeft = false;
         for (int p : px) {
             if (p != 0) {
                 anyLeft = true;
@@ -356,6 +335,9 @@ public final class OverlayTiles {
         origin[1] = top;
         return img;
     }
+
+    /** The paint drapes over steps in the ground up to this many blocks high; bigger drops stay clear. */
+    private static final int DRAPE = 2;
 
     /** How strong the outline along an area's border is (0-255). */
     private static final int EDGE_ALPHA = 0xE0;
@@ -382,52 +364,141 @@ public final class OverlayTiles {
         return (o >>> 24) == 0 || (o & 0xFFFFFF) != (c & 0xFFFFFF);
     }
 
-    /** The top of the column at rotated grid (i, j), or MIN_VALUE if it isn't recorded or is outside the area. */
-    private static int frontTop(int[] tops, int area, MapData d, int i, int j, int rot) {
-        int x = rot == 1 ? j : rot == 2 ? -i : rot == 3 ? -j : i;
-        int z = rot == 1 ? -i : rot == 2 ? -j : rot == 3 ? i : j;
-        int lx = x - d.originX, lz = z - d.originZ;
-        if (lx < 0 || lz < 0 || lx >= area || lz >= area) return Integer.MIN_VALUE;
-        return tops[lz * area + lx];
-    }
-
-    // What painted a pixel last (see bake).
-    private static final byte NOTHING = 0, OUTSIDE = 1, OTHER_TILE = 2, COLOURED = 3;
-
     /**
      * A block's top (a diamond) from row fromRow down. At the smallest size it's exactly the shape used on
      * the colour map: 2 pixels, then 4 below.
      */
-    private static void paintTop(int[] px, byte[] st, int w, int h, double cx, double t0, int s, int fromRow,
-                                 int colour, byte state) {
+    private static void paintTop(int[] px, int w, int h, double cx, double t0, int s, int fromRow, int colour) {
         if (s == 1) {
             int x = (int) cx, y = (int) t0;
-            if (fromRow <= 0) fillRow(px, st, w, h, y, x - 1, x + 1, colour, state);
-            fillRow(px, st, w, h, y + 1, x - 2, x + 2, colour, state);
+            if (fromRow <= 0) fillRow(px, w, h, y, x - 1, x + 1, colour);
+            fillRow(px, w, h, y + 1, x - 2, x + 2, colour);
             return;
         }
         for (int r = fromRow; r < 2 * s; r++) {
             double dy = Math.abs(r + 0.5 - s) / s;
             double half = 2.0 * s * (1 - dy);
-            fillRow(px, st, w, h, (int) t0 + r, (int) Math.round(cx - half), (int) Math.round(cx + half), colour, state);
+            fillRow(px, w, h, (int) t0 + r, (int) Math.round(cx - half), (int) Math.round(cx + half), colour);
         }
     }
 
     /** Colours pixels ya (included) to yb (not included) in one column. */
-    private static void fillColumn(int[] px, byte[] st, int w, int h, int x, int ya, int yb, int colour, byte state) {
+    private static void fillColumn(int[] px, int w, int h, int x, int ya, int yb, int colour) {
         if (x < 0 || x >= w) return;
-        for (int y = Math.max(0, ya); y < Math.min(h, yb); y++) {
-            px[y * w + x] = colour;
-            st[y * w + x] = state;
-        }
+        for (int y = Math.max(0, ya); y < Math.min(h, yb); y++) px[y * w + x] = colour;
     }
 
     /** Colours pixels xa (included) to xb (not included) on one row. */
-    private static void fillRow(int[] px, byte[] st, int w, int h, int y, int xa, int xb, int colour, byte state) {
+    private static void fillRow(int[] px, int w, int h, int y, int xa, int xb, int colour) {
         if (y < 0 || y >= h) return;
-        for (int x = Math.max(0, xa); x < Math.min(w, xb); x++) {
-            px[y * w + x] = colour;
-            st[y * w + x] = state;
+        for (int x = Math.max(0, xa); x < Math.min(w, xb); x++) px[y * w + x] = colour;
+    }
+
+    /**
+     * A line th pixels thick from (ax, ay) to (bx, by), thickened toward (inX, inY) (the middle of the
+     * block's top), so it stays on the block.
+     */
+    private static void edgeLine(int[] px, int w, int h, double ax, double ay, double bx, double by,
+                                 double inX, double inY, int th, int colour) {
+        int steps = (int) Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay))) + 1;
+        for (int t = 0; t <= steps; t++) {
+            double f = t / (double) steps;
+            double x = ax + (bx - ax) * f, y = ay + (by - ay) * f;
+            double dx = inX - x, dy = inY - y;
+            double len = Math.sqrt(dx * dx + dy * dy);
+            if (len > 0) {
+                dx /= len;
+                dy /= len;
+            }
+            for (int k = 0; k < th; k++) {
+                int qx = (int) Math.floor(x + dx * (k + 0.5)), qy = (int) Math.floor(y + dy * (k + 0.5));
+                if (qx >= 0 && qy >= 0 && qx < w && qy < h) px[qy * w + qx] = colour;
+            }
+        }
+    }
+
+    /**
+     * A vertical line down a step in the ground, from a corner at height y down to the same corner at
+     * height lower (nothing if lower isn't below y). side = which way (+1 right, -1 left) it's thickened.
+     */
+    private static void stepDown(int[] px, int w, int h, double x, double y0, int y, int lower, int s, int th,
+                                 int side, int colour) {
+        if (lower == Integer.MIN_VALUE || lower >= y) return;
+        if (y - lower > DRAPE) return; // a cliff: the paint (and its outline) doesn't go down it
+        int from = (int) Math.round(y0), to = (int) Math.round(y0 + 2.0 * s * (y - lower));
+        for (int k = 0; k < th; k++) fillColumn(px, w, h, (int) Math.round(x) + k * side, from, to + 1, colour);
+    }
+
+    /**
+     * The columns around a tile by rotated grid position (i, j): their tops, their ground, and their paint.
+     * Outside the recorded area: MIN_VALUE / no paint.
+     */
+    private static final class Columns {
+        private final MapData d;
+        private final int[] tops, grounds, colours;
+        private final int span, x0, z0, rot;
+
+        Columns(MapData d, int[] tops, int[] grounds, int[] colours, int span, int x0, int z0, int rot) {
+            this.d = d;
+            this.tops = tops;
+            this.grounds = grounds;
+            this.colours = colours;
+            this.span = span;
+            this.x0 = x0;
+            this.z0 = z0;
+            this.rot = rot;
+        }
+
+        private int index(int i, int j) {
+            int x = rot == 1 ? j : rot == 2 ? -i : rot == 3 ? -j : i;
+            int z = rot == 1 ? -i : rot == 2 ? -j : rot == 3 ? i : j;
+            int lx = x - d.originX, lz = z - d.originZ;
+            if (lx < 0 || lz < 0 || lx >= d.size || lz >= d.size) return -1;
+            return lz * d.size + lx;
+        }
+
+        /** The top you see from above, or MIN_VALUE. */
+        int top(int i, int j) {
+            int k = index(i, j);
+            return k < 0 ? Integer.MIN_VALUE : tops[k];
+        }
+
+        /** The colour its ground is painted, or 0: not in an area, or covered by something like a tree. */
+        int paint(int i, int j) {
+            int k = index(i, j);
+            if (k < 0 || tops[k] == Integer.MIN_VALUE || grounds[k] != tops[k]) return 0;
+            int x = rot == 1 ? j : rot == 2 ? -i : rot == 3 ? -j : i;
+            int z = rot == 1 ? -i : rot == 2 ? -j : rot == 3 ? i : j;
+            int bx = x - (x0 - RING), bz = z - (z0 - RING);
+            if (bx < 0 || bz < 0 || bx >= span || bz >= span) return 0;
+            int c = colours[bz * span + bx];
+            return (c >>> 24) == 0 ? 0 : c;
+        }
+
+        /**
+         * The lowest painted ground among the four blocks meeting at grid corner (ci, cj), or MIN_VALUE.
+         * Where an outline goes down a step, it goes down to here.
+         */
+        int lowestPaintedAt(int ci, int cj) {
+            int low = Integer.MAX_VALUE;
+            for (int di = -1; di <= 0; di++) {
+                for (int dj = -1; dj <= 0; dj++) {
+                    if (paint(ci + di, cj + dj) != 0) low = Math.min(low, top(ci + di, cj + dj));
+                }
+            }
+            return low == Integer.MAX_VALUE ? Integer.MIN_VALUE : low;
+        }
+
+        /** The lowest painted ground at any of a block's corners (for sizing the picture). */
+        int lowestPaintedAround(int i, int j) {
+            int low = top(i, j);
+            for (int ci = i; ci <= i + 1; ci++) {
+                for (int cj = j; cj <= j + 1; cj++) {
+                    int l = lowestPaintedAt(ci, cj);
+                    if (l != Integer.MIN_VALUE) low = Math.min(low, l);
+                }
+            }
+            return low;
         }
     }
 
@@ -461,6 +532,19 @@ public final class OverlayTiles {
             if (IsoRenderer.kindOf(st) != MapData.KIND_NONE) return y;
         }
         return d.top(lx, lz);
+    }
+
+    /** The height of the ground: like topOf, but looks through trees (leaves and logs) to what's under them. */
+    private static int groundOf(MapData d, int lx, int lz) {
+        int bottom = d.bottom(lx, lz);
+        for (int y = d.top(lx, lz); y >= bottom; y--) {
+            BlockState st = d.block(lx, y, lz);
+            if (st.isAir()) continue;
+            if (!st.getFluidState().isEmpty()) return y;
+            if (st.is(BlockTags.LEAVES) || st.is(BlockTags.LOGS)) continue;
+            if (IsoRenderer.kindOf(st) != MapData.KIND_NONE) return y;
+        }
+        return topOf(d, lx, lz);
     }
 
     private static void release(Entry e) {
