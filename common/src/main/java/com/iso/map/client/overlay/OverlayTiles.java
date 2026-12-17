@@ -208,24 +208,26 @@ public final class OverlayTiles {
     /**
      * Paints the areas onto the map. colours: areas that colour just the ground, like paint on a flat map
      * (draping over small steps only). cover: areas that colour the whole land, slopes and cliffs too
-     * (like zones). Both go under trees, and get a thin outline along the area's border. Back to front, so whatever
+     * (like zones). Both are drawn on the ground under trees and show through them, and get a thin outline
+     * along the area's border. Back to front, so whatever
      * stands in front (a tree, a cliff, a wall) hides the paint behind it, over its top and down its sides.
      */
     private static NativeImage bake(MapData d, int[] colours, int[] cover, int x0, int z0, int rot, int s, int[] origin) {
         int span = TILE + 2 * RING;
 
-        // 1. For every recorded column around here: the top you see from above, and the ground under any
-        //    tree (MIN_VALUE where nothing's recorded).
+        // 1. For every recorded column around here: the height of its ground, looking through trees
+        //    (MIN_VALUE where nothing's recorded). Trees are left out completely: the colour is drawn on the
+        //    ground under them and shows through them, so you can see an area's whole shape. Only the land
+        //    itself (hills, cliffs) hides colour behind it.
         int area = d.size;
         int n = area * area;
-        int[] tops = new int[n], grounds = new int[n];
+        int[] grounds = new int[n];
         for (int lz = 0; lz < area; lz++) {
             for (int lx = 0; lx < area; lx++) {
-                boolean known = d.isKnown(lx, lz);
-                tops[lz * area + lx] = known ? topOf(d, lx, lz) : Integer.MIN_VALUE;
-                grounds[lz * area + lx] = known ? groundOf(d, lx, lz) : Integer.MIN_VALUE;
+                grounds[lz * area + lx] = d.isKnown(lx, lz) ? groundOf(d, lx, lz) : Integer.MIN_VALUE;
             }
         }
+        int[] tops = grounds; // with trees left out, the top of each column is its ground
         Columns cols = new Columns(d, tops, grounds, colours, cover, span, x0, z0, rot);
 
         // 2. Each column: where it is on screen, whether its ground shows painted (coloured, and nothing
