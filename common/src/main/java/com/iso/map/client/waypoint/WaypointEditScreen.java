@@ -23,7 +23,7 @@ import java.util.function.IntConsumer;
 public class WaypointEditScreen extends Screen {
 
     /** Colours to pick from (the Minecraft text colours, plus orange and brown). */
-    public static final int[] COLOURS = {
+    static final int[] COLOURS = {
             0xFFFFFF, 0xAAAAAA, 0x555555, 0xFFFF55, 0xFFAA00, 0xFF8800, 0x8B5A2B, 0xFF5555,
             0xAA0000, 0xFF55FF, 0xAA00AA, 0x5555FF, 0x55FFFF, 0x00AAAA, 0x55FF55, 0x00AA00};
     private static final int SWATCH = 13;

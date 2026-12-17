@@ -6,8 +6,6 @@ import com.iso.map.IsoMapServerConfig;
 import com.iso.map.network.IsoMapNetwork;
 import com.iso.map.network.PlayerPositionsPayload;
 import com.iso.map.network.StructureFoundPayload;
-import com.iso.map.network.ZoneEditPayload;
-import com.iso.map.network.ZoneSyncPayload;
 import com.iso.map.server.ServerHooks;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
@@ -47,10 +45,6 @@ public final class IsoMapNeoForge {
                 IsoMapNeoForge::onStructureFound);
         registrar.playToClient(PlayerPositionsPayload.TYPE, PlayerPositionsPayload.STREAM_CODEC,
                 IsoMapNeoForge::onPlayerPositions);
-        registrar.playToClient(ZoneSyncPayload.TYPE, ZoneSyncPayload.STREAM_CODEC,
-                IsoMapNeoForge::onZoneSync);
-        registrar.playToServer(ZoneEditPayload.TYPE, ZoneEditPayload.STREAM_CODEC,
-                IsoMapNeoForge::onZoneEdit);
     }
 
     private static void onStructureFound(StructureFoundPayload payload, IPayloadContext context) {
@@ -59,17 +53,6 @@ public final class IsoMapNeoForge {
 
     private static void onPlayerPositions(PlayerPositionsPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> IsoMapNetwork.onPlayerPositions(payload));
-    }
-
-    private static void onZoneSync(ZoneSyncPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> IsoMapNetwork.onZoneSync(payload));
-    }
-
-    /** On the server: a player shared, changed or unshared a zone. */
-    private static void onZoneEdit(ZoneEditPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player) ServerHooks.onZoneEdit(player, payload);
-        });
     }
 
     // ---------------------------------------------------------------- server events

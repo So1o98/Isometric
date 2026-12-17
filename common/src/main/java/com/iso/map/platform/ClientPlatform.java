@@ -1,7 +1,6 @@
 package com.iso.map.platform;
 
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.material.FluidState;
 
@@ -15,10 +14,4 @@ public interface ClientPlatform {
 
     /** The IsoMap settings screen; going back returns to {@code parent}. */
     Screen settingsScreen(Screen parent);
-
-    /** True when the server you're on has IsoMap and can receive this message. */
-    boolean canSendToServer(CustomPacketPayload.Type<?> type);
-
-    /** Sends a message to the server. */
-    void sendToServer(CustomPacketPayload payload);
 }

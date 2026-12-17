@@ -9,10 +9,6 @@ import com.iso.map.client.render.CloudRenderer;
 import com.iso.map.client.render.IsoRenderer;
 import com.iso.map.client.render.TileManager;
 import com.iso.map.client.waypoint.*;
-import com.iso.map.client.zone.Zone;
-import com.iso.map.client.zone.ZoneEditScreen;
-import com.iso.map.client.zone.Zones;
-import com.iso.map.zone.ZoneShape;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -135,21 +131,6 @@ public class IsoMapScreen extends Screen {
 
     /** The right-click menu, while it's open. */
     private MapContextMenu menu;
-
-    // Drawing a zone: the tool is switched on with Z (or the right-click menu), then each click places a
-    // corner. Clicking the first corner again (or pressing Enter) closes the shape. Dragging still moves the map.
-    private boolean zoneTool = false;
-    /** The corners placed so far: {x, y, z} each. */
-    private final List<int[]> lasso = new ArrayList<>();
-    /** Height used for corners where nothing is explored yet (the last block clicked). */
-    private int lassoY = 64;
-    /** Where the left button went down, and whether the mouse has moved far enough since to count as a drag. */
-    private double pressX, pressY;
-    private boolean pressed, pressDragged;
-    /** How far (GUI pixels) the mouse may move during a click before it counts as dragging the map. */
-    private static final double CLICK_SLOP = 4;
-    /** How close (GUI pixels) to the first corner a click must be to close the shape. */
-    private static final double CLOSE_RADIUS = 8;
 
     /** A short message shown at the bottom of the map for a moment. */
     private String flashText;
@@ -696,14 +677,6 @@ public class IsoMapScreen extends Screen {
         int x = hit[0], y = hit[1] + 1, z = hit[2]; // standing on top of the block
         entries.add(new MapContextMenu.Entry("New waypoint here",
                 () -> this.minecraft.setScreen(WaypointEditScreen.create(this, x, y, z))));
-        // A zone here: change or delete it (only your own).
-        Zone zone = Zones.at(x, z);
-        if (zone != null && Zones.canEdit(zone)) {
-            entries.add(new MapContextMenu.Entry("Edit zone \"" + zone.name + "\"",
-                    () -> this.minecraft.setScreen(new ZoneEditScreen(this, zone))));
-            entries.add(new MapContextMenu.Entry("Delete zone", () -> confirmDeleteZone(zone)));
-        }
-        entries.add(new MapContextMenu.Entry("Draw a zone (Z)", this::startZoneTool));
         entries.add(new MapContextMenu.Entry("Centre map here", () -> glideTo(x, y, z)));
         entries.add(new MapContextMenu.Entry("Copy coordinates", () -> copyCoords(x, y, z)));
         if (Services.PLATFORM.isModLoaded("openpartiesandclaims")) addClaimEntries(entries, x, z);
@@ -757,172 +730,9 @@ public class IsoMapScreen extends Screen {
                 Component.literal("\"" + w.name + "\" will be deleted. This can't be undone.")));
     }
 
-    private void confirmDeleteZone(Zone zone) {
-        this.minecraft.setScreen(new ConfirmScreen(yes -> {
-            if (yes) Zones.remove(zone);
-            this.minecraft.setScreen(this);
-        }, Component.literal("Delete zone?"),
-                Component.literal("\"" + zone.name + "\" will be deleted. This can't be undone.")));
-    }
-
     private void flash(String text) {
         flashText = text;
         flashUntil = System.currentTimeMillis() + FLASH_MS;
-    }
-
-    // ---------------------------------------------------------------- drawing zones
-
-    /** Switches the zone tool on: the next left-button drag draws a zone instead of moving the map. */
-    private void startZoneTool() {
-        menu = null;
-        if (!Zones.canSave()) return;
-        if (CaveView.mapLayer() != CaveView.SURFACE) {
-            flash("Zones are drawn on the surface view: press V to switch back to it.");
-            return;
-        }
-        zoneTool = true;
-        lasso.clear();
-        if (this.minecraft.player != null) lassoY = this.minecraft.player.getBlockY() - 1; // until it finds land
-    }
-
-    private void stopZoneTool() {
-        zoneTool = false;
-        lasso.clear();
-        pressed = false;
-    }
-
-    /**
-     * The block for a point on screen while drawing: the explored block under the mouse, or where
-     * nothing is explored, the spot at the height the line was last at.
-     */
-    private int[] lassoBlock(double mouseX, double mouseY) {
-        int[] hit = blockAt(mouseX, mouseY, minY(), maxY());
-        if (hit != null) {
-            lassoY = hit[1];
-            return new int[]{hit[0], hit[1], hit[2]};
-        }
-        // Where the line of sight from the camera meets the flat level lassoY (the same maths as blockAt).
-        double cx = this.width / 2.0;
-        double cy = (mapTop + mapBottom) / 2.0;
-        double gx = camX + (mouseX - cx) / zoomGui();
-        double gy = camY + (mouseY - cy) / zoomGui();
-        double b = gy + 2.0 * lassoY;
-        int i = (int) Math.floor((b + gx / 2.0) / 2.0);
-        int j = (int) Math.floor((b - gx / 2.0) / 2.0);
-        return new int[]{worldXOf(i, j, rotation), lassoY, worldZOf(i, j, rotation)};
-    }
-
-    /** A click while drawing a zone: closes the shape if it's on the first corner, otherwise adds a corner. */
-    private void zoneClick(double mouseX, double mouseY) {
-        if (nearFirstCorner(mouseX, mouseY)) {
-            finishLasso();
-            return;
-        }
-        int[] b = lassoBlock(mouseX, mouseY);
-        if (!lasso.isEmpty()) {
-            int[] last = lasso.get(lasso.size() - 1);
-            if (last[0] == b[0] && last[2] == b[2]) return; // same block as the last corner
-        }
-        if (lasso.size() >= ZoneShape.MAX_POINTS) return;
-        lasso.add(b);
-    }
-
-    /** Takes back the last corner (right-click or Backspace). Returns false if there was none. */
-    private boolean undoCorner() {
-        if (lasso.isEmpty()) return false;
-        lasso.remove(lasso.size() - 1);
-        return true;
-    }
-
-    /** True when there are enough corners to close the shape and the mouse is on the first one. */
-    private boolean nearFirstCorner(double mouseX, double mouseY) {
-        if (lasso.size() < 3) return false;
-        double[] p = cornerOnScreen(lasso.get(0));
-        double dx = mouseX - p[0], dy = mouseY - p[1];
-        return dx * dx + dy * dy <= CLOSE_RADIUS * CLOSE_RADIUS;
-    }
-
-    /** Where a corner {x, y, z} is on screen: the middle of the block's top face (GUI units). */
-    private double[] cornerOnScreen(int[] p) {
-        double zg = zoomGui();
-        double cx = this.width / 2.0;
-        double cy = (mapTop + mapBottom) / 2.0;
-        int i = IsoRenderer.rotI(p[0], p[2], rotation);
-        int j = IsoRenderer.rotJ(p[0], p[2], rotation);
-        return new double[]{cx + ((i - j) * 2 - camX) * zg, cy + (i + j - 2.0 * p[1] + 1 - camY) * zg};
-    }
-
-    /** Joins the last corner back to the first, works out the zone, and opens the window to name it. */
-    private void finishLasso() {
-        // The corners as clicked (with their heights), leaving out any clicked twice in a row.
-        List<int[]> corners = new ArrayList<>();
-        for (int[] p : lasso) {
-            if (!corners.isEmpty()) {
-                int[] last = corners.get(corners.size() - 1);
-                if (last[0] == p[0] && last[2] == p[2]) continue;
-            }
-            corners.add(p);
-        }
-        if (corners.size() > 1) {
-            int[] first = corners.get(0), last = corners.get(corners.size() - 1);
-            if (first[0] == last[0] && first[2] == last[2]) corners.remove(corners.size() - 1);
-        }
-        stopZoneTool();
-        if (corners.size() < 3) {
-            flash("A zone needs at least 3 corners.");
-            return;
-        }
-        int[] outline = new int[corners.size() * 2];
-        int[] heights = new int[corners.size()];
-        for (int k = 0; k < corners.size(); k++) {
-            outline[2 * k] = corners.get(k)[0];
-            outline[2 * k + 1] = corners.get(k)[2];
-            heights[k] = corners.get(k)[1];
-        }
-        if (!ZoneShape.isValidOutline(outline)) {
-            flash("Too big for a zone (at most " + ZoneShape.MAX_SIZE + " blocks across).");
-            return;
-        }
-        this.minecraft.setScreen(ZoneEditScreen.create(this, outline, heights));
-    }
-
-    /** The corners and edges placed so far, the next edge following the mouse, and a hint while the tool is on. */
-    private void drawLasso(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (!zoneTool) return;
-        String hint = lasso.isEmpty()
-                ? "Drawing a zone: click to place corners. Drag to move the map, Esc to cancel."
-                : lasso.size() < 3
-                ? "Keep clicking to place corners. Right-click takes the last one back."
-                : "Click the first corner (or press Enter) to finish the zone.";
-        graphics.drawCenteredString(this.font, hint, this.width / 2, mapBottom - 14, 0xFFFF55);
-        if (lasso.isEmpty()) return;
-
-        int n = lasso.size();
-        double[][] pts = new double[n][];
-        for (int k = 0; k < n; k++) pts[k] = cornerOnScreen(lasso.get(k));
-        boolean closing = nearFirstCorner(mouseX, mouseY);
-        // The next edge: to the first corner when closing, otherwise to the block under the mouse.
-        double[] next = closing ? pts[0] : cornerOnScreen(lassoBlock(mouseX, mouseY));
-
-        graphics.drawManaged(() -> {
-            for (int k = 1; k < n; k++) thickLine(graphics, pts[k - 1], pts[k], 0xF0FFFFFF);
-            thickLine(graphics, pts[n - 1], next, closing ? 0xF055FF55 : 0x90FFFFFF);
-            // Corners as small squares; the first one grows and turns green when a click would close the shape.
-            for (int k = n - 1; k >= 0; k--) {
-                boolean first = k == 0;
-                int r = first && closing ? 4 : first ? 3 : 2;
-                int sx = (int) pts[k][0], sy = (int) pts[k][1];
-                int fill = first ? (closing ? 0xFF55FF55 : 0xFFFFFF55) : 0xFFFFFFFF;
-                graphics.fill(sx - r - 1, sy - r - 1, sx + r + 2, sy + r + 2, 0xFF000000);
-                graphics.fill(sx - r, sy - r, sx + r + 1, sy + r + 1, fill);
-            }
-        });
-    }
-
-    /** A two-pixel-thick line between two points (GUI units). */
-    private static void thickLine(GuiGraphics graphics, double[] a, double[] b, int colour) {
-        line(graphics, a[0], a[1], b[0], b[1], colour);
-        line(graphics, a[0] + 1, a[1], b[0] + 1, b[1], colour);
     }
 
     // ---------------------------------------------------------------- rotation snapshot
@@ -1173,12 +983,10 @@ public class IsoMapScreen extends Screen {
         }
         // Text from other mods' areas (e.g. "Level 10-15") for the block under the mouse.
         Component overlayTip = null;
-        if (hovered != null && Overlays.any(true) && this.minecraft.level != null
+        if (hovered != null && Overlays.any() && this.minecraft.level != null
                 && CaveView.mapLayer() == CaveView.SURFACE) {
             overlayTip = Overlays.tooltip(this.minecraft.level.dimension(), hovered[0], hovered[2]);
         }
-
-        drawLasso(graphics, mouseX, mouseY);
         drawPlayer(graphics, partialTick);
         if (showWaypoints && IsoMapConfig.OFFSCREEN_ARROWS.get()) {
             hoveredArrow = drawOffscreenArrows(graphics, hx, hy);
@@ -1669,17 +1477,6 @@ public class IsoMapScreen extends Screen {
 
         boolean inMap = mouseY >= mapTop && mouseY < mapBottom && fadeFromRot < 0 && pendingRot < 0;
         if (!inMap) return false;
-        if (zoneTool) {
-            if (button == 0) { // a corner, or the map being dragged: decided when the button comes up
-                pressX = mouseX;
-                pressY = mouseY;
-                pressed = true;
-                pressDragged = false;
-            } else if (button == 1 && !undoCorner()) {
-                stopZoneTool(); // right-click with no corners left: stop drawing
-            }
-            return true;
-        }
         if (button == 0 && hoveredArrow != null) { // click an off-screen arrow: go there
             glideTo(hoveredArrow.x, hoveredArrow.y, hoveredArrow.z);
             return true;
@@ -1693,12 +1490,6 @@ public class IsoMapScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        if (button == 0 && zoneTool && pressed && !pressDragged) {
-            // Drawing a zone: a tiny wobble during a click still counts as a click, not a drag.
-            double dx = mouseX - pressX, dy = mouseY - pressY;
-            if (dx * dx + dy * dy < CLICK_SLOP * CLICK_SLOP) return true;
-            pressDragged = true; // moved far enough: from now on this moves the map as usual
-        }
         if (button == 0) {
             menu = null;
             if (fadeFromRot >= 0 || rotateNextFrame) return true; // hold still for the short rotation fade
@@ -1714,17 +1505,6 @@ public class IsoMapScreen extends Screen {
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
-    }
-
-    @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        // Drawing a zone: a click (not a drag) places a corner, or closes the shape on the first one.
-        if (button == 0 && zoneTool && pressed) {
-            pressed = false;
-            if (!pressDragged && mouseY >= mapTop && mouseY < mapBottom) zoneClick(mouseX, mouseY);
-            return true;
-        }
-        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
@@ -1754,24 +1534,6 @@ public class IsoMapScreen extends Screen {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (menu != null && keyCode == GLFW.GLFW_KEY_ESCAPE) { // Esc closes the menu first, not the map
             menu = null;
-            return true;
-        }
-        if (zoneTool && keyCode == GLFW.GLFW_KEY_ESCAPE) { // Esc stops drawing a zone, not the map
-            stopZoneTool();
-            return true;
-        }
-        if (zoneTool && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
-            if (lasso.size() >= 3) finishLasso();
-            else flash("A zone needs at least 3 corners.");
-            return true;
-        }
-        if (zoneTool && keyCode == GLFW.GLFW_KEY_BACKSPACE) {
-            undoCorner();
-            return true;
-        }
-        if (keyCode == GLFW.GLFW_KEY_Z) {
-            if (zoneTool) stopZoneTool();
-            else startZoneTool();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_R) {

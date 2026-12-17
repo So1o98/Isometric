@@ -35,29 +35,4 @@ public interface MapOverlay {
     default Component tooltip(ResourceKey<Level> dimension, int blockX, int blockZ) {
         return null;
     }
-
-    /**
-     * True when this overlay has nothing at all to draw right now, so the map can skip it completely.
-     * Optional: the default says there might be something.
-     */
-    default boolean isEmpty() {
-        return false;
-    }
-
-    /**
-     * False to show this overlay on the minimap only, not on the world map (where it draws itself).
-     * Optional: the default shows it on both.
-     */
-    default boolean onWorldMap() {
-        return true;
-    }
-
-    /**
-     * On the world map, normally only flat ground and small steps are coloured. True to colour the whole
-     * land in the area instead, slopes and cliff faces too. Trees always stand on top of the colour.
-     * Optional: the default colours just the ground.
-     */
-    default boolean coversEverything() {
-        return false;
-    }
 }

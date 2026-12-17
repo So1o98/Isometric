@@ -11,7 +11,6 @@ import com.iso.map.client.render.TileManager;
 import com.iso.map.client.screen.ModelIcons;
 import com.iso.map.client.waypoint.WaypointEvents;
 import com.iso.map.client.waypoint.WaypointSharing;
-import com.iso.map.client.zone.Zones;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
@@ -34,7 +33,6 @@ public final class ClientHooks {
     /** Once, when the game has finished starting up (on the main thread). */
     public static void onClientSetup() {
         CompatSetup.setup();
-        Zones.register();
     }
 
     /** Adds IsoMap's keys to the Controls menu. */
@@ -71,7 +69,6 @@ public final class ClientHooks {
         RemotePlayers.onLogout();
         ModelIcons.onLogout();
         WaypointSharing.onLogout();
-        Zones.onLogout();
         CompatSetup.onLogout();
     }
 

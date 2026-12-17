@@ -28,11 +28,6 @@ public final class IsoMapServerConfig {
             .translation("isomap.configuration.hideSneaking")
             .define("hideSneaking", true);
 
-    public static final ModConfigSpec.BooleanValue SHARE_ALL_ZONES = BUILDER
-            .comment("Every zone a player draws on their map is shown to everyone, without them choosing to share it.")
-            .translation("isomap.configuration.shareAllZones")
-            .define("shareAllZones", false);
-
     static {
         BUILDER.pop();
     }
