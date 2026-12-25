@@ -9,7 +9,6 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
@@ -57,7 +56,7 @@ public final class MiniTiles {
         final Key key;
         final int tx, tz, layer;
         final ResourceLocation id;
-        DynamicTexture texture;
+        GpuTexture texture;
         boolean dirty, baking, empty;
         int retries;
         long lastUsed;
@@ -110,7 +109,7 @@ public final class MiniTiles {
                 }
                 continue;
             }
-            DynamicTexture tex = new DynamicTexture(r.image());
+            GpuTexture tex = new GpuTexture(r.image());
             Minecraft.getInstance().getTextureManager().register(t.id, tex); // also frees the old one
             // Smooth, so the map glides when it turns and moves instead of shimmering;
             // and no wrapping, so a tile's edge never blends with its opposite edge.

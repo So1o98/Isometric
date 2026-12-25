@@ -1,5 +1,7 @@
 package com.iso.map.client.overlay;
 
+import com.iso.map.client.render.GpuTexture;
+
 import com.iso.map.IsoMap;
 import com.iso.map.client.data.ExploredMap;
 import com.iso.map.client.data.MapData;
@@ -10,7 +12,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
@@ -53,7 +54,7 @@ public final class OverlayTiles {
     private static final class Entry {
         final Key key;
         final ResourceLocation id;
-        DynamicTexture texture;
+        GpuTexture texture;
         int originX, originY, width, height;
         int version;
         boolean hasVersion, dirty, baking, linear;
@@ -103,7 +104,7 @@ public final class OverlayTiles {
                 continue;
             }
             uploads++;
-            DynamicTexture tex = new DynamicTexture(r.image());
+            GpuTexture tex = new GpuTexture(r.image());
             Minecraft.getInstance().getTextureManager().register(e.id, tex); // also frees the old one
             e.texture = tex;
             e.linear = false;

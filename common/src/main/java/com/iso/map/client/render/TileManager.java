@@ -11,7 +11,6 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
 import org.slf4j.Logger;
@@ -98,10 +97,10 @@ public final class TileManager {
         final ResourceLocation id;
         final ResourceLocation glowId;
         final int scale; // image pixels per colour-map pixel
-        DynamicTexture texture;
+        GpuTexture texture;
         int originX, originY, width, height;
         // The night light layer (null if nothing glows in this tile). Position and size in colour-map pixels.
-        DynamicTexture glow;
+        GpuTexture glow;
         int glowX, glowY, glowW, glowH;
         boolean empty;
         boolean dirty;
@@ -350,7 +349,7 @@ public final class TileManager {
             IsoRenderer.BakedImage img = result.image();
             boolean appearing = tile.texture == null; // first image (not a redraw of one already shown)
             if (tile.texture != null) memoryBytes -= tile.bytes();
-            DynamicTexture texture = new DynamicTexture(img.image());
+            GpuTexture texture = new GpuTexture(img.image());
             Minecraft.getInstance().getTextureManager().register(tile.id, texture); // also closes the old one
             tile.texture = texture;
             tile.linear = false; // new textures start with sharp filtering
@@ -361,7 +360,7 @@ public final class TileManager {
 
             // The night light layer: always smooth, so it looks like soft light.
             if (img.glow() != null) {
-                DynamicTexture glow = new DynamicTexture(img.glow());
+                GpuTexture glow = new GpuTexture(img.glow());
                 Minecraft.getInstance().getTextureManager().register(tile.glowId, glow);
                 glow.setFilter(true, false);
                 tile.glow = glow;

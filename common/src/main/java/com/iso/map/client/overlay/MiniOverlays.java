@@ -1,5 +1,7 @@
 package com.iso.map.client.overlay;
 
+import com.iso.map.client.render.GpuTexture;
+
 import com.iso.map.IsoMap;
 import com.iso.map.client.data.CaveView;
 import com.iso.map.client.data.ExploredMap;
@@ -7,7 +9,6 @@ import com.iso.map.client.render.MiniTiles;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -29,7 +30,7 @@ public final class MiniOverlays {
     private static final class Entry {
         final Key key;
         final ResourceLocation id;
-        DynamicTexture texture;
+        GpuTexture texture;
         int version;
         boolean hasVersion;
         long lastUsed;
@@ -114,7 +115,7 @@ public final class MiniOverlays {
             release(e);
             return;
         }
-        DynamicTexture tex = new DynamicTexture(img);
+        GpuTexture tex = new GpuTexture(img);
         mc.getTextureManager().register(e.id, tex); // also frees the old one
         // Smooth and not wrapping, like the minimap's own tiles.
         tex.setFilter(true, false);
