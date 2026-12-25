@@ -127,7 +127,40 @@ public final class TileManager {
         }
     }
 
-    private record Result(Tile tile, IsoRenderer.BakedImage image) {}
+    /** failed = drawing went wrong (e.g. out of memory): try the tile again later instead of treating it as empty. */
+    private record Result(Tile tile, IsoRenderer.BakedImage image, boolean failed) {}
+
+    // ---------------------------------------------------------------- running low on memory
+
+    /**
+     * When the game runs out of memory for map pictures, the map backs off instead of making it worse:
+     * it uses less memory for a while (unloading tiles you can't see) and waits a few seconds before
+     * drawing more. memoryScale recovers slowly once things are fine again.
+     */
+    private static volatile double memoryScale = 1.0;
+    private static volatile long pauseUntil = 0;
+    private static volatile long lastMemoryWarning = 0;
+    private static long lastRecovery = 0;
+
+    private static boolean isOutOfMemory(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof OutOfMemoryError) return true;
+            String msg = t.getMessage();
+            if (msg != null && msg.startsWith("Unable to allocate")) return true;
+        }
+        return false;
+    }
+
+    private static void onOutOfMemory() {
+        long now = System.currentTimeMillis();
+        memoryScale = Math.max(0.25, memoryScale * 0.5);
+        pauseUntil = now + 5000;
+        if (now - lastMemoryWarning > 30000) {
+            lastMemoryWarning = now;
+            LOGGER.warn("IsoMap: the game is out of memory for map pictures; using less for now ("
+                    + "try a lower 'Map memory limit' or performance preset, or give Minecraft less RAM if your PC is short)");
+        }
+    }
 
     /** A tile waiting to be drawn: the work itself, and how important it is. */
     private record Job(Tile tile, Runnable work, int kind) {}
@@ -299,6 +332,10 @@ public final class TileManager {
                 if (result.image() != null) result.image().close();
                 continue;
             }
+            if (result.failed()) {
+                tile.dirty = true; // try again later
+                continue;
+            }
             if (result.image() == null) {
                 // Only trust "nothing here" if nothing changed while it was being drawn. If new chunks
                 // were recorded in the meantime, the tile is already waiting to be redrawn with them.
@@ -348,6 +385,12 @@ public final class TileManager {
         // About once a second, check tiles already on screen for land that isn't marked as shown yet.
         // A tile can get its picture (e.g. from disk, right after joining) before its chunks' map data
         // is ready; without this the clouds would stay over that land in that rotation for good.
+        // Slowly use more memory again after running out, once it's been fine for a while.
+        if (memoryScale < 1.0 && now - lastMemoryWarning > 60000 && now - lastRecovery > 30000) {
+            lastRecovery = now;
+            memoryScale = Math.min(1.0, memoryScale * 1.5);
+        }
+
         if (now - lastRevealSweep >= 1000) {
             lastRevealSweep = now;
             for (Tile t : TILES.values()) {
@@ -665,7 +708,7 @@ public final class TileManager {
     }
 
     private static long memoryLimit() {
-        return IsoMapConfig.TILE_MEMORY_MB.get() * 1024L * 1024L;
+        return (long) (IsoMapConfig.TILE_MEMORY_MB.get() * 1024L * 1024L * memoryScale);
     }
 
     private static Tile tile(int tx, int tz, int rot, int res) {
@@ -687,6 +730,7 @@ public final class TileManager {
      */
     private static boolean schedule(Tile tile, int kind) {
         if (buildsThisFrame >= buildLimit) return false;
+        if (System.currentTimeMillis() < pauseUntil) return false; // just ran out of memory: wait a moment
         ExecutorService executor = pool();
         if (inFlight >= poolThreads * IN_FLIGHT_PER_THREAD) return false;
         buildsThisFrame++;
@@ -725,10 +769,18 @@ public final class TileManager {
                         TileDisk.clearStale(tx, tz, rot, res);
                     }
                 }
+                RESULTS.add(new Result(tile, image, false));
             } catch (Throwable e) {
-                LOGGER.error("IsoMap: failed to draw tile {} {}", tx, tz, e);
+                boolean outOfMemory = isOutOfMemory(e);
+                if (outOfMemory) {
+                    onOutOfMemory();
+                } else {
+                    LOGGER.error("IsoMap: failed to draw tile {} {}", tx, tz, e);
+                }
+                if (image != null) image.close();
+                // Out of memory: try again later. Anything else: leave it, so it doesn't fail over and over.
+                RESULTS.add(new Result(tile, null, outOfMemory));
             }
-            RESULTS.add(new Result(tile, image));
         };
         synchronized (JOBS) {
             JOBS.add(new Job(tile, work, kind));
